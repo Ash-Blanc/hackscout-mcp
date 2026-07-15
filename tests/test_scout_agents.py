@@ -104,3 +104,26 @@ def test_agno_factory_builds_without_network(monkeypatch):
     team = build_agent("submission_advisor")
     assert team.name == "Submission Advisor"
     assert len(team.members) == 4
+
+
+def test_openrouter_and_openai_compatible_builders(monkeypatch):
+    from app.config import settings
+    from app.agents.models import build_model, list_providers, normalize_provider
+
+    assert normalize_provider("custom") == "openai_compatible"
+    assert any(p["id"] == "openrouter" for p in list_providers())
+
+    monkeypatch.setattr(settings, "agno_model_provider", "openrouter")
+    monkeypatch.setattr(settings, "agno_model_id", "openai/gpt-4.1-nano")
+    monkeypatch.setattr(settings, "openrouter_api_key", "sk-or-test")
+    or_model = build_model()
+    assert or_model.id == "openai/gpt-4.1-nano"
+    assert or_model.provider == "OpenRouter"
+
+    monkeypatch.setattr(settings, "agno_model_provider", "openai_compatible")
+    monkeypatch.setattr(settings, "agno_model_id", "llama3.1")
+    monkeypatch.setattr(settings, "openai_compatible_base_url", "http://localhost:11434/v1")
+    monkeypatch.setattr(settings, "openai_compatible_api_key", "ollama")
+    compat = build_model()
+    assert compat.id == "llama3.1"
+    assert str(compat.base_url).rstrip("/") == "http://localhost:11434/v1"

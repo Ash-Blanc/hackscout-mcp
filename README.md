@@ -68,12 +68,9 @@ Add to your MCP config (Cursor Settings → MCP, or project `.cursor/mcp.json`):
         "hackscout-mcp"
       ],
       "env": {
-        "FIRECRAWL_API_KEY": "",
-        "TINYFISH_API_KEY": "",
-        "APODEX_API_KEY": "",
-        "AZURE_OPENAI_API_KEY": "",
-        "AZURE_OPENAI_ENDPOINT": "",
-        "AZURE_OPENAI_DEPLOYMENT": "gpt-4.1-nano"
+        "AGNO_MODEL_PROVIDER": "openrouter",
+        "AGNO_MODEL_ID": "openai/gpt-4.1-nano",
+        "OPENROUTER_API_KEY": ""
       }
     }
   }
@@ -122,7 +119,31 @@ get_scout_run(run_id)
 
 Modes: `quick` → `deep` → `oracle` (full ladder on `submission_advisor`).
 
-Without Azure/OpenAI credentials, agents fall back to deterministic runners so demos still work.
+### LLM providers for scout agents
+
+Atomic tools need **no** LLM. Scout agents use Agno — set `AGNO_MODEL_PROVIDER` + credentials. Details: [docs/llm-providers.md](docs/llm-providers.md).
+
+| Provider | Sketch |
+|----------|--------|
+| **Azure OpenAI / Foundry** (default) | `azure_openai` + `AZURE_OPENAI_*` · `gpt-4.1-nano` |
+| **OpenRouter** | `openrouter` + `OPENROUTER_API_KEY` · e.g. `openai/gpt-4.1-nano` |
+| **Any OpenAI-compatible** | `openai_compatible` + `OPENAI_COMPATIBLE_BASE_URL` + key |
+| OpenAI / Anthropic / Google | `openai` / `anthropic` / `google` + usual API keys |
+
+```bash
+# OpenRouter
+AGNO_MODEL_PROVIDER=openrouter
+AGNO_MODEL_ID=openai/gpt-4.1-nano
+OPENROUTER_API_KEY=sk-or-...
+
+# Together / Ollama / vLLM / LiteLLM / …
+AGNO_MODEL_PROVIDER=openai_compatible
+AGNO_MODEL_ID=your-model-id
+OPENAI_COMPATIBLE_BASE_URL=https://api.together.xyz/v1
+OPENAI_COMPATIBLE_API_KEY=...
+```
+
+Without credentials, agents fall back to deterministic runners so demos still work.
 
 ## Scoring
 
@@ -143,7 +164,10 @@ See [`.env.example`](.env.example). Common knobs:
 | `FIRECRAWL_API_KEY` | Live event page ingestion |
 | `TINYFISH_API_KEY` | Dynamic public gallery extraction |
 | `APODEX_API_KEY` | Optional enrichment on `score_project_fit(enrich=true)` |
-| `AZURE_OPENAI_*` | Agno scout agents (default `gpt-4.1-nano`) |
+| `AGNO_MODEL_PROVIDER` / `AGNO_MODEL_ID` | Scout agent LLM (see [llm-providers](docs/llm-providers.md)) |
+| `OPENROUTER_API_KEY` | OpenRouter |
+| `OPENAI_COMPATIBLE_BASE_URL` | Any OpenAI-compatible gateway |
+| `AZURE_OPENAI_*` | Azure OpenAI / Foundry GPT (default provider) |
 | `HACKSCOUT_DB_PATH` | SQLite path (default `./data/hackscout.db`) |
 
 Guardrail: competitor tools only touch **intentionally public** galleries. No auth bypass.

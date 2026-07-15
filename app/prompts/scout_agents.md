@@ -10,11 +10,12 @@ HackScout domain tools, inspired by Nia’s specialized-agent pattern (docs.tryn
 5. **Grounded tools** over HackScout storage — no invented hackathons/winners.
 6. **Fallback**: deterministic runners if no LLM API key is set.
 
-Configure Azure Foundry / Azure OpenAI:
+Configure any LLM provider via `.env` (see `docs/llm-providers.md`):
 
-- `AGNO_MODEL_PROVIDER=azure_openai` (default)
-- `AGNO_MODEL_ID=gpt-4.1-nano` (latency default)
-- `AZURE_OPENAI_API_KEY` + `AZURE_OPENAI_ENDPOINT` + `AZURE_OPENAI_DEPLOYMENT`
+- Azure: `AGNO_MODEL_PROVIDER=azure_openai` + `AZURE_OPENAI_*`
+- OpenRouter: `AGNO_MODEL_PROVIDER=openrouter` + `OPENROUTER_API_KEY`
+- OpenAI-compatible: `AGNO_MODEL_PROVIDER=openai_compatible` + `OPENAI_COMPATIBLE_BASE_URL`
+- Also: `openai`, `anthropic`, `google`
 
 ## When to use which
 

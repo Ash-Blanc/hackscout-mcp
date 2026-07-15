@@ -50,7 +50,7 @@ uv sync --extra dev
 uv run hackscout-mcp   # stdio MCP server
 ```
 
-Optional live integrations: `FIRECRAWL_API_KEY`, `TINYFISH_API_KEY`, `APODEX_API_KEY`, Azure OpenAI vars for Agno agents. Everything important should still work offline via seed data.
+Optional live integrations: `FIRECRAWL_API_KEY`, `TINYFISH_API_KEY`, `APODEX_API_KEY`, and any Agno LLM provider (OpenRouter, OpenAI-compatible, Azure, … — see [docs/llm-providers.md](docs/llm-providers.md)). Everything important should still work offline via seed data.
 
 ### Where code lives
 

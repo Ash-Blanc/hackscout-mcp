@@ -47,11 +47,9 @@ Project or user MCP config:
         "hackscout-mcp"
       ],
       "env": {
-        "FIRECRAWL_API_KEY": "",
-        "TINYFISH_API_KEY": "",
-        "AZURE_OPENAI_API_KEY": "",
-        "AZURE_OPENAI_ENDPOINT": "https://YOUR_RESOURCE.openai.azure.com/",
-        "AZURE_OPENAI_DEPLOYMENT": "gpt-4.1-nano"
+        "AGNO_MODEL_PROVIDER": "openrouter",
+        "AGNO_MODEL_ID": "openai/gpt-4.1-nano",
+        "OPENROUTER_API_KEY": ""
       }
     }
   }
@@ -103,7 +101,7 @@ Same `command` / `args` / `env` block under `mcpServers` in the Claude Desktop c
 | Past winner inspo | `winner_coach` | `deep` |
 | Full win plan | `submission_advisor` | `oracle` |
 
-**Agno on Azure (optional):** set `AGNO_MODEL_PROVIDER=azure_openai` (default) plus `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, and `AZURE_OPENAI_DEPLOYMENT`. Default model id is `gpt-4.1-nano` for low-latency tool loops. Without credentials, runners stay deterministic.
+**LLM for Agno (optional):** set `AGNO_MODEL_PROVIDER` + credentials. Defaults to Azure OpenAI (`gpt-4.1-nano`). Also supports **OpenRouter**, any **OpenAI-compatible** base URL, OpenAI, Anthropic, Google. See [llm-providers.md](llm-providers.md). Without credentials, runners stay deterministic.
 
 ## Path B — atomic tools (precise single steps)
 
@@ -159,6 +157,6 @@ SQLite at `HACKSCOUT_DB_PATH` (default `./data/hackscout.db`). Seed data is ensu
 |---------|--------|
 | Client can’t start server | Absolute `--directory`; `uv` on PATH; Python 3.12+ |
 | Empty / tiny hackathon set | Seed should load automatically; wipe corrupt DB or delete `data/hackscout.db` and retry |
-| Agents feel “dumb” | Expected without Azure/OpenAI — deterministic fallback; configure `AZURE_OPENAI_*` for Agno |
+| Agents feel “dumb” | Deterministic fallback without an LLM — configure a provider in [llm-providers.md](llm-providers.md) |
 | Gallery extraction thin | Set `TINYFISH_API_KEY` and `use_live_extraction=true`, or rely on seed submissions |
 | Ingest fails | Needs `FIRECRAWL_API_KEY`; otherwise use seed IDs from `search_hackathons` |

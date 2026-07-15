@@ -28,7 +28,7 @@ def register(mcp) -> None:
                     "capabilities": list(spec.capabilities),
                 }
             )
-        from app.agents.models import LATENCY_MODELS
+        from app.agents.models import LATENCY_MODELS, list_providers, normalize_provider
         from app.config import settings
 
         return {
@@ -38,20 +38,25 @@ def register(mcp) -> None:
             "engine": {
                 "primary": "agno",
                 "agno_enabled": settings.agno_enabled,
-                "model_provider": settings.agno_model_provider,
+                "model_provider": normalize_provider(),
                 "model_id": settings.agno_model_id,
                 "azure_openai_configured": settings.azure_openai_configured,
                 "azure_foundry_configured": settings.azure_foundry_configured,
-                "fallback": "deterministic (no Azure/LLM credentials)",
+                "openrouter_configured": settings.openrouter_configured,
+                "openai_compatible_configured": settings.openai_compatible_configured,
+                "openai_configured": settings.openai_configured,
+                "fallback": "deterministic (no LLM credentials)",
+                "providers": list_providers(),
                 "latency_model_picks": LATENCY_MODELS,
             },
             "usage": (
                 "Call run_scout_agent(agent_id, goal=..., mode='quick'|'deep'|'oracle', "
                 "project_id=..., hackathon_id=...). "
                 "For end-to-end strategy use agent_id='submission_advisor' mode='oracle'. "
-                "Configure AZURE_OPENAI_* for Agno on Azure Foundry (default gpt-4.1-nano)."
+                "Set AGNO_MODEL_PROVIDER to azure_openai | openrouter | openai_compatible | "
+                "openai | anthropic | google (see docs/llm-providers.md)."
             ),
-            "pattern": "Agno Agent/Team on Azure Foundry + Nia-inspired roles",
+            "pattern": "Agno Agent/Team + pluggable LLM providers + Nia-inspired roles",
         }
 
     @mcp.tool(name="run_scout_agent", tags={"agents", "nia-inspired"})

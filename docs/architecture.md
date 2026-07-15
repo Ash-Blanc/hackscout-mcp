@@ -48,11 +48,14 @@ Primary runtime: **[Agno](https://docs.agno.com)** Agents/Teams. Role design ins
 | Piece | Implementation |
 |-------|----------------|
 | Domain tools | `app/agents/toolkit.py` (`@tool` over HackScout storage) |
+| Model factory | `app/agents/models.py` — Azure / OpenRouter / OpenAI-compatible / … |
 | Agent factory | `app/agents/factory.py` — Agno `Agent` / `Team` |
 | Structured out | `ScoutReport` via Agno `output_schema` |
 | Orchestrator | `submission_advisor` = Agno `Team(mode=coordinate)` |
 | Fallback | `app/agents/runners/*` when no LLM key |
 | MCP surface | `list_scout_agents`, `run_scout_agent`, `get_scout_run` |
+
+Provider setup for users: [llm-providers.md](llm-providers.md).
 
 ## Demo loop
 

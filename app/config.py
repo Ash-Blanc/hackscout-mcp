@@ -18,28 +18,39 @@ class Settings(BaseSettings):
     apodex_api_key: str = ""
 
     # --- Agno model providers ---
-    # Default: Azure OpenAI / Foundry GPT deployment (latency-first).
-    # Providers: azure_openai | azure_foundry | openai | anthropic | google
+    # azure_openai | azure_foundry | openrouter | openai | openai_compatible
+    # | anthropic | google | azure_foundry_claude
     agno_model_provider: str = "azure_openai"
-    # Latency pick: gpt-4.1-nano (default). Alternatives: gpt-4.1-mini, gpt-5.4-nano
     agno_model_id: str = "gpt-4.1-nano"
     agno_temperature: float = 0.2
     agno_max_tokens: int = 2048
     agno_force_deterministic: bool = False
 
-    # Azure OpenAI (recommended for Foundry GPT deployments + tool calling)
+    # Azure OpenAI / Foundry GPT deployments
     azure_openai_api_key: str = ""
-    azure_openai_endpoint: str = ""  # https://<resource>.openai.azure.com/
-    azure_openai_deployment: str = ""  # defaults to agno_model_id if empty
+    azure_openai_endpoint: str = ""
+    azure_openai_deployment: str = ""
     azure_openai_api_version: str = "2024-10-21"
 
-    # Azure AI Foundry inference endpoint (AzureAIFoundry / serverless / managed)
+    # Azure AI Foundry inference (AzureAIFoundry)
     azure_api_key: str = ""
     azure_endpoint: str = ""
     azure_api_version: str = ""
 
-    # Other providers (optional)
+    # OpenAI (platform.openai.com)
     openai_api_key: str = ""
+    openai_base_url: str = ""  # optional override
+
+    # OpenRouter
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+
+    # Any OpenAI-compatible gateway (Together, Groq OpenAI mode, Ollama, vLLM, LiteLLM, …)
+    # Used when AGNO_MODEL_PROVIDER=openai_compatible (aliases: openai_like, custom, compatible)
+    openai_compatible_api_key: str = ""
+    openai_compatible_base_url: str = ""  # e.g. https://api.together.xyz/v1
+
+    # Other native providers
     anthropic_api_key: str = ""
     google_api_key: str = ""
 
@@ -75,6 +86,30 @@ class Settings(BaseSettings):
         return bool(key.strip() and endpoint.strip())
 
     @property
+    def openrouter_configured(self) -> bool:
+        return bool(
+            self.openrouter_api_key.strip()
+            or os.environ.get("OPENROUTER_API_KEY", "").strip()
+        )
+
+    @property
+    def openai_configured(self) -> bool:
+        return bool(self.openai_api_key.strip() or os.environ.get("OPENAI_API_KEY", "").strip())
+
+    @property
+    def openai_compatible_configured(self) -> bool:
+        key = (
+            self.openai_compatible_api_key
+            or self.openai_api_key
+            or os.environ.get("OPENAI_COMPATIBLE_API_KEY", "")
+            or os.environ.get("OPENAI_API_KEY", "")
+        )
+        base = self.openai_compatible_base_url or os.environ.get(
+            "OPENAI_COMPATIBLE_BASE_URL", ""
+        )
+        return bool(key.strip() and base.strip())
+
+    @property
     def agno_enabled(self) -> bool:
         if self.agno_force_deterministic:
             return False
@@ -87,16 +122,31 @@ class Settings(BaseSettings):
             return self.azure_foundry_configured or bool(
                 os.environ.get("ANTHROPIC_FOUNDRY_RESOURCE", "").strip()
             )
+        if provider in {"openrouter"}:
+            return self.openrouter_configured
+        if provider in {
+            "openai_compatible",
+            "openai_like",
+            "openai-compatible",
+            "compatible",
+            "custom",
+        }:
+            return self.openai_compatible_configured
         if provider in {"openai", "openai_chat"}:
-            return bool(self.openai_api_key.strip() or os.environ.get("OPENAI_API_KEY", "").strip())
+            return self.openai_configured
         if provider in {"anthropic", "claude"}:
             return bool(
                 self.anthropic_api_key.strip() or os.environ.get("ANTHROPIC_API_KEY", "").strip()
             )
         if provider in {"google", "gemini"}:
             return bool(self.google_api_key.strip() or os.environ.get("GOOGLE_API_KEY", "").strip())
-        # Unknown provider: try Azure OpenAI first
-        return self.azure_openai_configured or self.azure_foundry_configured
+        return (
+            self.azure_openai_configured
+            or self.azure_foundry_configured
+            or self.openrouter_configured
+            or self.openai_compatible_configured
+            or self.openai_configured
+        )
 
 
 settings = Settings()

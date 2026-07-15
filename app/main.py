@@ -48,6 +48,9 @@ def resource_version() -> str:
             "agno_model": f"{settings.agno_model_provider}:{settings.agno_model_id}",
             "azure_openai_configured": settings.azure_openai_configured,
             "azure_foundry_configured": settings.azure_foundry_configured,
+            "openrouter_configured": settings.openrouter_configured,
+            "openai_compatible_configured": settings.openai_compatible_configured,
+            "docs": "docs/llm-providers.md",
         }
     )
 
