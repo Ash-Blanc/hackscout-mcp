@@ -1,0 +1,36 @@
+# Render Blueprint — simple git-deploy alternative to Fly.
+# Free web services sleep after ~15m (bad for long-lived MCP). Prefer Starter
+# (~$7/mo) for always-on, or use Fly.io auto-stop for cheaper hobby traffic.
+#
+# https://render.com/docs/blueprint-spec
+
+services:
+  - type: web
+    name: hackscout-mcp
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: HACKSCOUT_TRANSPORT
+        value: http
+      - key: HACKSCOUT_HOST
+        value: 0.0.0.0
+      - key: HACKSCOUT_PORT
+        value: "8000"
+      - key: HACKSCOUT_HTTP_PATH
+        value: /mcp
+      - key: HACKSCOUT_DB_PATH
+        value: /data/hackscout.db
+      - key: HACKSCOUT_LOG_LEVEL
+        value: INFO
+      - key: HACKSCOUT_BEARER_TOKEN
+        generateValue: true
+      - key: AGNO_MODEL_PROVIDER
+        value: openrouter
+      - key: AGNO_MODEL_ID
+        value: openai/gpt-4.1-nano
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: FIRECRAWL_API_KEY
+        sync: false

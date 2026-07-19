@@ -57,6 +57,15 @@ class Settings(BaseSettings):
     hackscout_db_path: Path = Path("./data/hackscout.db")
     hackscout_log_level: str = "INFO"
 
+    # Transport: stdio (local clients) | http | streamable-http | sse (remote)
+    hackscout_transport: str = "stdio"
+    hackscout_host: str = "0.0.0.0"
+    hackscout_port: int = 8000
+    hackscout_http_path: str = "/mcp"
+    # Optional shared secret for remote until Clerk OAuth is wired.
+    # Clients send: Authorization: Bearer <token>
+    hackscout_bearer_token: str = ""
+
     firecrawl_base_url: str = "https://api.firecrawl.dev/v1"
     tinyfish_base_url: str = "https://api.tinyfish.ai"
     apodex_base_url: str = "https://api.apodex.ai"

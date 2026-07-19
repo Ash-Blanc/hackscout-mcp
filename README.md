@@ -81,6 +81,18 @@ Add to your MCP config (Cursor Settings → MCP, or project `.cursor/mcp.json`):
 
 Same shape: `command` + `args` pointing at `uv run --directory <repo> hackscout-mcp`, with optional `env` keys from [`.env.example`](.env.example).
 
+### Remote HTTP (hosted)
+
+1. **Try Prefect Horizon first (free personal tier):** **[docs/horizon.md](docs/horizon.md)**  
+   Entrypoint: `app/main.py:mcp` → URL like `https://<name>.fastmcp.app/mcp`
+2. **Self-host (Fly / Render):** **[docs/deploy.md](docs/deploy.md)**
+
+```bash
+HACKSCOUT_TRANSPORT=http HACKSCOUT_BEARER_TOKEN=dev-secret uv run hackscout-mcp
+# health: http://127.0.0.1:8000/health
+# mcp:    http://127.0.0.1:8000/mcp
+```
+
 After the server starts, ask the agent things like:
 
 - “Analyze this project and rank the best hackathons for it.”

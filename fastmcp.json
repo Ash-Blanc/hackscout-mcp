@@ -1,0 +1,21 @@
+{
+  "$schema": "https://gofastmcp.com/public/schemas/fastmcp.json/v1.json",
+  "source": {
+    "path": "main.py",
+    "entrypoint": "mcp"
+  },
+  "environment": {
+    "type": "uv",
+    "python": ">=3.12",
+    "project": "."
+  },
+  "deployment": {
+    "transport": "http",
+    "log_level": "INFO",
+    "env": {
+      "HACKSCOUT_TRANSPORT": "http",
+      "HACKSCOUT_DB_PATH": "/tmp/hackscout.db",
+      "HACKSCOUT_LOG_LEVEL": "INFO"
+    }
+  }
+}

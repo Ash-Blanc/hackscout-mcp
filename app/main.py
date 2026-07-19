@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any, AsyncIterator
 
 from dotenv import load_dotenv
 from fastmcp import FastMCP
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 
 from app import __version__
 from app.config import settings
+from app.http_auth import BearerTokenMiddleware
 from app.prompts import load_prompt
 from app.services.seed_data import ensure_seed_data
 from app.storage.repositories import Repository
@@ -18,6 +23,26 @@ load_dotenv()
 logging.basicConfig(level=getattr(logging, settings.hackscout_log_level.upper(), logging.INFO))
 logger = logging.getLogger("hackscout")
 
+
+def bootstrap_storage() -> None:
+    """Create DB dir + seed data. Safe to call multiple times."""
+    settings.hackscout_db_path.parent.mkdir(parents=True, exist_ok=True)
+    counts = ensure_seed_data(Repository())
+    logger.info(
+        "Storage ready at %s (hackathons=%s submissions_added=%s)",
+        settings.hackscout_db_path,
+        counts.get("hackathons_total"),
+        counts.get("submissions_added"),
+    )
+
+
+@asynccontextmanager
+async def _lifespan(_server: Any) -> AsyncIterator[None]:
+    """Runs on hosted platforms (Horizon) that import `mcp` and never call main()."""
+    bootstrap_storage()
+    yield
+
+
 mcp = FastMCP(
     name="HackScout MCP",
     instructions=(
@@ -27,9 +52,23 @@ mcp = FastMCP(
         "Use submission_advisor mode=oracle for end-to-end win plans. "
         "Atomic tools remain available for precise single steps. Public data only."
     ),
+    lifespan=_lifespan,
 )
 
 register_all(mcp)
+
+
+@mcp.custom_route("/health", methods=["GET"])
+async def health(_request: Request) -> Response:
+    """Liveness probe for Fly/Render/load balancers."""
+    return JSONResponse(
+        {
+            "ok": True,
+            "service": "hackscout-mcp",
+            "version": __version__,
+            "transport": settings.hackscout_transport,
+        }
+    )
 
 
 @mcp.resource("hackscout://version")
@@ -175,17 +214,52 @@ def run_oracle_submission_plan(project_id: str, hackathon_id: str = "") -> str:
 
 
 def main() -> None:
-    # Ensure DB + seed data exist before serving
-    settings.hackscout_db_path.parent.mkdir(parents=True, exist_ok=True)
-    ensure_seed_data(Repository())
+    bootstrap_storage()
+
+    transport = (settings.hackscout_transport or "stdio").strip().lower()
     logger.info(
-        "Starting HackScout MCP v%s (firecrawl=%s tinyfish=%s apodex=%s)",
+        "Starting HackScout MCP v%s transport=%s (firecrawl=%s tinyfish=%s apodex=%s)",
         __version__,
+        transport,
         settings.firecrawl_enabled,
         settings.tinyfish_enabled,
         settings.apodex_enabled,
     )
-    mcp.run()
+
+    if transport in {"http", "streamable-http", "sse"}:
+        # Interim shared secret until Clerk OAuth is wired for remote MCP.
+        from starlette.middleware import Middleware
+
+        token = settings.hackscout_bearer_token.strip()
+        http_middleware = None
+        if token:
+            logger.info("Bearer token auth enabled for remote transport")
+            http_middleware = [
+                Middleware(
+                    BearerTokenMiddleware,
+                    expected_token=token,
+                    mcp_path=settings.hackscout_http_path,
+                )
+            ]
+        else:
+            logger.warning(
+                "HACKSCOUT_BEARER_TOKEN is empty — remote MCP is open. "
+                "Set a token before public deploy (Clerk OAuth comes next)."
+            )
+
+        mcp.run(
+            transport=transport,  # type: ignore[arg-type]
+            host=settings.hackscout_host,
+            port=settings.hackscout_port,
+            path=settings.hackscout_http_path,
+            # Stateless HTTP is easier behind free-tier auto-stop hosts.
+            stateless_http=True,
+            middleware=http_middleware,
+        )
+        return
+
+    # Default: local stdio for Cursor / Claude Desktop process managers
+    mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

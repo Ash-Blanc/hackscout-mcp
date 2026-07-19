@@ -1,0 +1,46 @@
+# Fly.io — recommended affordable always-on / auto-stop host for remote MCP.
+# Docs: docs/deploy.md
+#
+#   fly launch --no-deploy   # first time (or create app in dashboard)
+#   fly secrets set HACKSCOUT_BEARER_TOKEN=... OPENROUTER_API_KEY=...
+#   fly deploy
+#
+# Cost: shared-cpu-1x + auto_stop ≈ free–few $/mo for low traffic (not FastMCP Cloud).
+
+app = "hackscout-mcp"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  HACKSCOUT_TRANSPORT = "http"
+  HACKSCOUT_HOST = "0.0.0.0"
+  HACKSCOUT_PORT = "8000"
+  HACKSCOUT_HTTP_PATH = "/mcp"
+  HACKSCOUT_DB_PATH = "/data/hackscout.db"
+  HACKSCOUT_LOG_LEVEL = "INFO"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[mounts]
+  source = "hackscout_data"
+  destination = "/data"
+  initial_size = "1gb"
