@@ -39,8 +39,9 @@ MCP clients — ideal for a first remote URL before Fly/Render/Clerk.
 
 ## Provider-neutral deployment branch
 
-Horizon deploys every commit on the branch it tracks; it does not provide a
-path-based ignore rule. This repository therefore publishes an MCP-only
+Horizon deploys every commit on the GitHub repository's **default branch**; its
+hosted setup does not currently expose a branch selector or a path-based ignore
+rule. This repository therefore publishes an MCP-only
 `mcp-deploy` branch from `main` using
 [`.github/workflows/sync-mcp-deploy.yml`](../.github/workflows/sync-mcp-deploy.yml).
 
@@ -48,21 +49,26 @@ path-based ignore rule. This repository therefore publishes an MCP-only
   MCP deployment.
 - The branch contains only the MCP runtime and deployment files—not the website,
   tests, or local project tooling.
-- It is provider-neutral: point Horizon, Fly, Render, or a replacement host at
-  `mcp-deploy` without coupling deployment behavior to that provider.
+- It is provider-neutral for hosts that allow choosing a branch (for example
+  Fly, Render, Railway, or a replacement host).
 
 The workflow runs when a runtime input changes (`app/`, `main.py`, dependency
 files, or deployment configuration), then force-updates the generated branch to
 that exact source revision. The repository’s Actions setting must allow workflow
 write permissions for `github-actions[bot]` to push it.
 
-### Move Horizon to the deploy branch
+### Use the deploy source with Horizon
 
-The current Horizon server is configured to follow `main`, and its existing
-settings do not expose a source-branch selector. Create a replacement Horizon
-server from the same repository, choose `mcp-deploy`, and use the same
-entrypoint (`main.py`). Confirm it is healthy in Inspector, update clients to its
-MCP URL, then retire the old `main`-tracked server. This avoids a gap in service.
+Horizon cannot deploy this repository's non-default `mcp-deploy` branch directly.
+The recommended path is a small private mirror repository (for example,
+`hackscout-mcp-deploy`) whose default `main` branch contains the generated
+MCP-only snapshot. Configure Horizon against that mirror's `main` branch, then
+any provider can use the same repository later.
+
+Keeping the application repository's default branch as `main` is intentional:
+changing its default to `mcp-deploy` would make GitHub pull requests and normal
+development target the generated deployment branch. Set up a cross-repository
+credential before enabling the mirror sync; do not commit a token to this repo.
 
 ## Deploy steps (UI)
 

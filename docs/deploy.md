@@ -15,12 +15,14 @@
 
 ## Deploy source branch (all providers)
 
-Use the generated `mcp-deploy` branch for any cloud host that watches Git. It is
-an MCP-only snapshot of `main`: website-only updates do not change the branch or
-trigger a server build. The GitHub workflow that publishes it is documented in
-[horizon.md](./horizon.md#provider-neutral-deployment-branch); it is intentionally
-not Horizon-specific, so the same branch can be selected when moving to Fly,
-Render, Railway, or another provider.
+Use the generated `mcp-deploy` branch for cloud hosts that let you select a Git
+branch. It is an MCP-only snapshot of `main`: website-only updates do not change
+the branch or trigger a server build. The GitHub workflow that publishes it is
+documented in [horizon.md](./horizon.md#provider-neutral-deployment-branch); it
+is intentionally not Horizon-specific, so the same branch can be selected when
+moving to Fly, Render, Railway, or another provider. Horizon follows a
+repository's default branch, so it needs a small deployment-mirror repository
+instead; see the Horizon documentation.
 
 **Pick Fly.io** unless you strongly prefer Render’s dashboard. MCP wants a process
 that can accept HTTP; serverless (Vercel/Lambda) is a poor fit for streamable MCP.
