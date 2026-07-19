@@ -141,7 +141,7 @@ for anything you share with others, or use Fly instead.
 | `HACKSCOUT_HTTP_PATH` | `/mcp` | MCP endpoint path |
 | `HACKSCOUT_DB_PATH` | `./data/...` | Use `/data/hackscout.db` with a volume |
 | `HACKSCOUT_BEARER_TOKEN` | empty | **Set before public URL** |
-| LLM / Firecrawl keys | empty | Optional; seed data works without them |
+| LLM / Firecrawl keys | empty | Optional; demo fixtures work without them, but live event ingestion needs Firecrawl |
 
 Bearer enforcement is intentionally thin until Clerk. Do not leave a public URL
 without `HACKSCOUT_BEARER_TOKEN`.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from app.config import settings
 from app.agents.runners.fit_strategist import run_fit_strategist
 from app.agents.runners.gallery_intel import run_gallery_intel
 from app.agents.runners.opportunity_scout import run_opportunity_scout
@@ -36,7 +37,11 @@ async def run_submission_advisor(session: AgentSession) -> dict[str, Any]:
             session.hackathon_id = target_id
     else:
         session.emit("DISCOVER", "use_provided_hackathon", {"hackathon_id": target_id})
-        hackathons = session.repo.list_hackathons()
+        hackathons = [
+            h
+            for h in session.repo.list_hackathons()
+            if h.is_live_discoverable(settings.hackscout_verification_max_age_hours)
+        ]
         subs = {h.id: session.repo.list_submissions(h.id) for h in hackathons}
         ranked = rank_targets(project, hackathons, subs, top_k=top_k)
         phases["discover"] = {
@@ -46,7 +51,33 @@ async def run_submission_advisor(session: AgentSession) -> dict[str, Any]:
             ],
         }
 
-    hackathon = session.repo.get_hackathon(target_id or "")
+    if not target_id:
+        return {
+            "executive_summary": "No verified, fresh hackathon candidates are available yet.",
+            "target": None,
+            "go_no_go": "no-go",
+            "overall_score": None,
+            "recommended_track": None,
+            "submission_plan": {
+                "executive_summary": "Verify and ingest a public event page before requesting a submission plan.",
+                "positioning": None,
+                "checklist": [
+                    "Run verify_hackathon_url on the event landing page",
+                    "Run ingest_hackathon_url after verification succeeds",
+                    "Re-run submission_advisor with the verified hackathon_id",
+                ],
+                "confidence": 0.0,
+            },
+            "phases": {"discover": phases.get("discover"), "fit": None, "winners": None, "gallery": None},
+            "themes": [],
+            "confidence": 0.0,
+            "next_actions": [
+                "Verify a public event URL",
+                "Ingest the verified event page",
+            ],
+        }
+
+    hackathon = session.repo.get_hackathon(target_id)
     if not hackathon:
         raise ValueError("Could not resolve a target hackathon")
     session.cite("hackathon", hackathon.id, hackathon.title, "selected target")
@@ -96,6 +127,11 @@ async def run_submission_advisor(session: AgentSession) -> dict[str, Any]:
             "title": hackathon.title,
             "url": hackathon.url,
             "status": hackathon.status,
+            "trust": {
+                "source_kind": hackathon.source_kind,
+                "verification_status": hackathon.verification_status,
+                "verified_at": hackathon.verified_at.isoformat() if hackathon.verified_at else None,
+            },
         },
         "go_no_go": (phases.get("fit") or {}).get("go_no_go"),
         "overall_score": (phases.get("fit") or {}).get("overall_score"),

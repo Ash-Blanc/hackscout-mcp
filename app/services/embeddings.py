@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+from hashlib import blake2b
 from collections import Counter
 
 
@@ -20,8 +21,12 @@ def embed_text(text: str, dims: int = 64) -> list[float]:
         return vec
     counts = Counter(tokens)
     for token, count in counts.items():
-        idx = hash(token) % dims
-        sign = 1.0 if (hash(token + "#") % 2 == 0) else -1.0
+        # Python's hash is randomized per process and can accidentally cancel every
+        # feature in a small vector. A stable digest keeps ranking reproducible.
+        digest = blake2b(token.encode("utf-8"), digest_size=8).digest()
+        value = int.from_bytes(digest, "big")
+        idx = value % dims
+        sign = 1.0 if (value >> 8) & 1 else -1.0
         vec[idx] += sign * float(count)
     return _l2_normalize(vec)
 

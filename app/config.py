@@ -56,6 +56,7 @@ class Settings(BaseSettings):
 
     hackscout_db_path: Path = Path("./data/hackscout.db")
     hackscout_log_level: str = "INFO"
+    hackscout_verification_max_age_hours: int = 72
 
     # Transport: stdio (local clients) | http | streamable-http | sse (remote)
     hackscout_transport: str = "stdio"

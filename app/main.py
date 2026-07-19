@@ -108,7 +108,7 @@ def resource_scout_agents() -> str:
 
 @mcp.resource("hackscout://hackathons")
 def resource_hackathons() -> str:
-    """JSON list of known hackathons in local storage (includes seed data)."""
+    """JSON list of verified, fresh hackathons in local storage."""
     import json
 
     repo = Repository()
@@ -123,8 +123,16 @@ def resource_hackathons() -> str:
             "has_public_gallery": bool(h.public_gallery_url),
         }
         for h in repo.list_hackathons()
+        if h.is_live_discoverable(settings.hackscout_verification_max_age_hours)
     ]
-    return json.dumps({"count": len(items), "hackathons": items}, indent=2)
+    return json.dumps(
+        {
+            "count": len(items),
+            "verification_max_age_hours": settings.hackscout_verification_max_age_hours,
+            "hackathons": items,
+        },
+        indent=2,
+    )
 
 
 @mcp.resource("hackscout://hackathons/{hackathon_id}")

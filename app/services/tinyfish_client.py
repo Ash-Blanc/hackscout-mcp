@@ -13,9 +13,9 @@ logger = logging.getLogger(__name__)
 class TinyFishClient:
     """TinyFish client for dynamic gallery extraction.
 
-    When the API key is missing, callers should fall back to seed/local storage.
-    Endpoint paths are configurable via base_url; TinyFish may evolve — keep this
-    adapter isolated.
+    A missing key or failed extraction is an explicit live-extraction failure; callers
+    may return cached data only when they label it as cached. Endpoint paths are
+    configurable via base_url; TinyFish may evolve — keep this adapter isolated.
     """
 
     def __init__(self, api_key: str | None = None, base_url: str | None = None) -> None:
@@ -68,7 +68,7 @@ class TinyFishClient:
         if not self.enabled:
             return {
                 "ok": False,
-                "error": "TINYFISH_API_KEY not configured — using local/seed submissions",
+                "error": "TINYFISH_API_KEY not configured",
                 "url": gallery_url,
                 "submissions": [],
             }

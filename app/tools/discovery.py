@@ -3,9 +3,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.config import settings
 from app.models.hackathon import Hackathon, Track
 from app.services.firecrawl_client import FirecrawlClient
 from app.services.seed_data import ensure_seed_data
+from app.services.url_verification import verify_public_hackathon_url
 from app.storage.repositories import Repository
 
 
@@ -13,6 +15,53 @@ def _repo() -> Repository:
     repo = Repository()
     ensure_seed_data(repo)
     return repo
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _status_from_extract(extracted: dict[str, Any]) -> str:
+    stated = str(extracted.get("status") or "").lower().strip()
+    if stated in {"upcoming", "ongoing", "ended"}:
+        return stated
+
+    now = datetime.now(timezone.utc)
+    def as_utc(value: datetime | None) -> datetime | None:
+        if value and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+    start_at = as_utc(_parse_datetime(extracted.get("start_at")))
+    end_at = as_utc(_parse_datetime(extracted.get("end_at")))
+    deadline = as_utc(_parse_datetime(extracted.get("submission_deadline")))
+    if end_at and end_at < now:
+        return "ended"
+    if start_at and start_at > now:
+        return "upcoming"
+    if start_at and start_at <= now and (not end_at or end_at >= now):
+        return "ongoing"
+    if deadline and deadline >= now:
+        return "upcoming"
+    return "unknown"
+
+
+def _trust_summary(h: Hackathon) -> dict[str, Any]:
+    return {
+        "source_kind": h.source_kind,
+        "verification_status": h.verification_status,
+        "verified_at": h.verified_at.isoformat() if h.verified_at else None,
+        "is_live_discoverable": h.is_live_discoverable(
+            settings.hackscout_verification_max_age_hours
+        ),
+    }
 
 
 def register(mcp) -> None:
@@ -24,14 +73,16 @@ def register(mcp) -> None:
         geography: str = "any",
         stack: str = "",
         prize_min: int = 0,
+        include_demo: bool = False,
     ) -> dict[str, Any]:
-        """Search ongoing/upcoming hackathons with optional filters.
+        """Search verified, fresh upcoming/ongoing hackathons with optional filters.
 
         date_range: upcoming | ongoing | upcoming_and_ongoing | all
         mode: online | offline | hybrid | any
         geography: free-text location filter (e.g. 'San Francisco', 'Worldwide')
         stack: comma-separated tech keywords to prefer
         prize_min: minimum total prize USD (0 to ignore)
+        include_demo: explicitly include synthetic fixtures for local demos only
         """
         repo = _repo()
         hackathons = repo.list_hackathons()
@@ -49,6 +100,10 @@ def register(mcp) -> None:
 
         results: list[dict[str, Any]] = []
         for h in hackathons:
+            if not h.is_live_discoverable(settings.hackscout_verification_max_age_hours) and not (
+                include_demo and h.source_kind == "demo"
+            ):
+                continue
             if h.status not in allowed_status:
                 continue
             if mode != "any" and h.online_offline not in {mode, "hybrid"}:
@@ -98,6 +153,7 @@ def register(mcp) -> None:
                     "has_public_gallery": bool(h.public_gallery_url),
                     "stack_match": round(stack_boost, 3),
                     "host_platform": h.host_platform,
+                    "trust": _trust_summary(h),
                 }
             )
 
@@ -114,18 +170,47 @@ def register(mcp) -> None:
                 "geography": geography,
                 "stack": stack,
                 "prize_min": prize_min,
+                "include_demo": include_demo,
+            },
+            "trust_policy": {
+                "live_only": not include_demo,
+                "verification_max_age_hours": settings.hackscout_verification_max_age_hours,
             },
             "hackathons": results,
         }
 
     @mcp.tool
     def get_hackathon_details(hackathon_id: str) -> dict[str, Any]:
-        """Get full normalized metadata for a hackathon by id."""
+        """Get full normalized metadata, including source and verification state."""
         repo = _repo()
         h = repo.get_hackathon(hackathon_id)
         if not h:
             return {"ok": False, "error": f"Unknown hackathon_id: {hackathon_id}"}
-        return {"ok": True, "hackathon": h.model_dump(mode="json")}
+        return {"ok": True, "hackathon": h.model_dump(mode="json"), "trust": _trust_summary(h)}
+
+    @mcp.tool
+    async def verify_hackathon_url(
+        url: str,
+        hackathon_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Visit a public URL and require page evidence before trusting it as a hackathon.
+
+        This never infers validity from a URL shape. If hackathon_id names a non-demo
+        stored record, its verification state is updated with this result.
+        """
+        verification = await verify_public_hackathon_url(url)
+        repo = _repo()
+        if hackathon_id:
+            h = repo.get_hackathon(hackathon_id)
+            if not h:
+                return {"ok": False, "error": f"Unknown hackathon_id: {hackathon_id}", "verification": verification}
+            if h.source_kind != "demo":
+                h.source_last_checked_at = datetime.now(timezone.utc)
+                h.verified_at = _parse_datetime(verification.get("checked_at")) if verification.get("ok") else None
+                h.verification_status = "verified" if verification.get("ok") else "failed"
+                h.verification = verification
+                repo.upsert_hackathon(h)
+        return {"ok": bool(verification.get("ok")), "verification": verification}
 
     @mcp.tool
     def list_tracks(hackathon_id: str) -> dict[str, Any]:
@@ -203,6 +288,15 @@ def register(mcp) -> None:
 
         Requires FIRECRAWL_API_KEY. Without it, returns guidance and does not invent data.
         """
+        verification = await verify_public_hackathon_url(url)
+        if not verification.get("ok"):
+            return {
+                "ok": False,
+                "url": url,
+                "error": "URL could not be verified as a public hackathon page",
+                "verification": verification,
+            }
+
         client = FirecrawlClient()
         if not client.enabled:
             return {
@@ -210,6 +304,7 @@ def register(mcp) -> None:
                 "error": "FIRECRAWL_API_KEY not configured",
                 "hint": "Set FIRECRAWL_API_KEY in .env to ingest live pages. Seed hackathons remain available.",
                 "url": url,
+                "verification": verification,
             }
 
         result = await client.extract_hackathon(url)
@@ -223,7 +318,15 @@ def register(mcp) -> None:
         import hashlib
 
         hid = "web-" + hashlib.sha1(url.encode()).hexdigest()[:10]
-        title = extracted.get("title") or url
+        title = str(extracted.get("title") or "").strip()
+        if not title:
+            return {
+                "ok": False,
+                "url": url,
+                "error": "Extractor returned no event title; refusing to create an ungrounded record",
+                "verification": verification,
+                "raw": result,
+            }
         tracks_raw = extracted.get("tracks") or []
         tracks = [
             Track(
@@ -242,7 +345,10 @@ def register(mcp) -> None:
             title=title,
             host_platform="web",
             url=url,
-            status="upcoming",
+            status=_status_from_extract(extracted),
+            start_at=_parse_datetime(extracted.get("start_at")),
+            end_at=_parse_datetime(extracted.get("end_at")),
+            submission_deadline=_parse_datetime(extracted.get("submission_deadline")),
             themes=list(extracted.get("themes") or []),
             prizes=list(extracted.get("prizes") or []),
             eligibility=list(extracted.get("eligibility") or []),
@@ -251,6 +357,10 @@ def register(mcp) -> None:
             public_gallery_url=extracted.get("public_gallery_url"),
             tracks=tracks,
             source_last_checked_at=datetime.now(timezone.utc),
+            source_kind="ingested",
+            verification_status="verified",
+            verified_at=_parse_datetime(verification.get("checked_at")),
+            verification=verification,
         )
         repo = _repo()
         repo.upsert_hackathon(hackathon)

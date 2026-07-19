@@ -22,11 +22,12 @@ All tools are registered on the FastMCP server in `app/tools/`. Names below matc
 
 | Tool | Summary |
 |------|---------|
-| `search_hackathons` | Filter by query, date range, mode, geography, stack, prize floor |
+| `search_hackathons` | Filter verified, fresh event records by query, date range, mode, geography, stack, prize floor |
+| `verify_hackathon_url` | Visit a public event URL and return page evidence before it can be trusted |
 | `get_hackathon_details` | Normalized metadata for one hackathon id |
 | `list_tracks` | Tracks and sponsor challenges |
 | `extract_rules_and_requirements` | Rules, eligibility, judging, artifacts (`refresh_from_web` optional) |
-| `ingest_hackathon_url` | Firecrawl ingest + store (needs `FIRECRAWL_API_KEY`) |
+| `ingest_hackathon_url` | Verify URL first, then Firecrawl ingest + store (needs `FIRECRAWL_API_KEY`) |
 
 ## Project
 
@@ -63,8 +64,8 @@ Fit formula (also in `hackscout://scoring-framework`):
 
 | Tool | Summary |
 |------|---------|
-| `discover_public_gallery` | Whether a public gallery exists + URL |
-| `extract_public_submissions` | Public cards; TinyFish when keyed + `use_live_extraction` |
+| `discover_public_gallery` | Whether a verified event has a known public gallery |
+| `extract_public_submissions` | Public cards from TinyFish; a failed live extraction never falls back silently to cached data |
 | `cluster_competitor_projects` | Cluster by idea / track family |
 | `find_similar_submissions` | Nearest neighbors to the user project |
 | `score_competitor_crowding` | Crowding / novelty risk |
@@ -82,5 +83,6 @@ Fit formula (also in `hackscout://scoring-framework`):
 ## Design notes for contributors
 
 - Tools should stay thin: validate → call service/repo → return JSON-serializable dicts with `ok` where useful.
-- Never invent hackathons or winners when storage is empty — seed or fail clearly.
+- Never represent demo fixtures, cached records, or a URL-shaped guess as a live hackathon.
+- Default discovery/ranking returns only records verified within the configured freshness window. Use `include_demo=true` only for local walkthroughs.
 - Live extractors must degrade gracefully when API keys are absent.

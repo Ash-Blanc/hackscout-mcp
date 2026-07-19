@@ -12,14 +12,14 @@ It is not another hackathon listing feed. Given a live project, it answers:
 
 ## Features
 
-- Discover ongoing / upcoming hackathons (seed data offline; Firecrawl for live pages)
+- Discover verified, fresh ongoing / upcoming hackathons (synthetic fixtures require explicit opt-in)
 - Profile a project from repo, demo, pitch, or README
 - Explainable project→hackathon fit scores
 - Winner playbooks from past editions and similar events
 - Public gallery crowding, nearest neighbors, differentiation moves
 - Specialized **scout agents** (Agno + Nia-inspired roles) for multi-step plans
 
-API keys are optional. Without them, curated seed hackathons and sample public submissions keep the full tool loop working offline.
+API keys are optional. Without them, the synthetic fixtures remain available for explicit local demos, but are never returned as live opportunities.
 
 ## Requirements
 
@@ -178,6 +178,8 @@ See [`.env.example`](.env.example). Common knobs:
 | `APODEX_API_KEY` | Optional enrichment on `score_project_fit(enrich=true)` |
 | `AGNO_MODEL_PROVIDER` / `AGNO_MODEL_ID` | Scout agent LLM (see [llm-providers](docs/llm-providers.md)) |
 | `OPENROUTER_API_KEY` | OpenRouter |
+
+Live-discovery trust policy: `verify_hackathon_url` must find page evidence, then `ingest_hackathon_url` stores a verified source record. Search and ranking only return records re-verified within `HACKSCOUT_VERIFICATION_MAX_AGE_HOURS` (72 by default). `include_demo=true` is solely for local fixture walkthroughs.
 | `OPENAI_COMPATIBLE_BASE_URL` | Any OpenAI-compatible gateway |
 | `AZURE_OPENAI_*` | Azure OpenAI / Foundry GPT (default provider) |
 | `HACKSCOUT_DB_PATH` | SQLite path (default `./data/hackscout.db`) |

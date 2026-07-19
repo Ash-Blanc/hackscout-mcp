@@ -11,7 +11,7 @@ cp .env.example .env
 uv sync
 ```
 
-Keys in `.env` are optional. Empty keys → seed hackathons + sample public submissions + deterministic agent fallbacks.
+Keys in `.env` are optional. Empty keys still allow project analysis and deterministic agents; synthetic fixtures are available only through explicit `include_demo=true` walkthrough calls and are never live opportunities.
 
 ## Start the server
 
@@ -74,7 +74,7 @@ Same `command` / `args` / `env` block under `mcpServers` in the Claude Desktop c
 | `hackscout://version` | Version + which integrations are enabled |
 | `hackscout://scoring-framework` | Fit score weights / explanation template |
 | `hackscout://scout-agents` | Agent catalog guidance |
-| `hackscout://hackathons` | JSON list of known hackathons in local storage |
+| `hackscout://hackathons` | JSON list of verified, fresh hackathons in local storage |
 
 ## Path A — scout agents (preferred for multi-step goals)
 
@@ -108,6 +108,12 @@ Same `command` / `args` / `env` block under `mcpServers` in the Claude Desktop c
 Typical builder loop:
 
 ```text
+verify_hackathon_url(url=...)
+  → page evidence
+
+ingest_hackathon_url(url=...)
+  → verified hackathon_id
+
 analyze_project(repo_url=..., pitch_text=...)
   → project_id
 
@@ -125,7 +131,7 @@ find_similar_submissions(project_id, hackathon_id_or_url)
 suggest_differentiation_moves(project_id, hackathon_id_or_url)
 ```
 
-Discovery helpers: `search_hackathons`, `get_hackathon_details`, `list_tracks`, `extract_rules_and_requirements`, `ingest_hackathon_url` (needs Firecrawl).
+Discovery helpers: `search_hackathons`, `verify_hackathon_url`, `get_hackathon_details`, `list_tracks`, `extract_rules_and_requirements`, `ingest_hackathon_url` (needs Firecrawl).
 
 Monitoring: `watch_hackathon` → `refresh_gallery_state` / `diff_competitor_landscape` / `alert_submission_opportunity_changes`.
 
@@ -139,24 +145,24 @@ Full catalog: [tools.md](tools.md).
 | `TINYFISH_API_KEY` | Live `extract_public_submissions` when `use_live_extraction=true` |
 | `APODEX_API_KEY` | Extra signals on `score_project_fit(..., enrich=true)` / agent `enrich=true` |
 
-If a key is missing, tools return guidance or seed/stored data instead of inventing results.
+If a key is missing, tools return explicit guidance or an explicit live-extraction failure. Cached fixtures are never represented as live data.
 
 ## Storage
 
-SQLite at `HACKSCOUT_DB_PATH` (default `./data/hackscout.db`). Seed data is ensured on first tool use. The `data/` directory is gitignored — local only.
+SQLite at `HACKSCOUT_DB_PATH` (default `./data/hackscout.db`). Synthetic fixtures are ensured on first tool use for local demos but are excluded from default discovery. The `data/` directory is gitignored — local only.
 
 ## Guardrails
 
 - Competitor intelligence uses **public** gallery pages only.
 - Winner playbooks are strategy/inspiration — adapt patterns; don’t copy brands or private assets.
-- Prefer citing tool outputs over hallucinating hackathon lists when the DB is empty (it shouldn’t be after seed).
+- Prefer verified tool outputs over hallucinating hackathon lists. An empty live set means no current verified records are indexed yet.
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---------|--------|
 | Client can’t start server | Absolute `--directory`; `uv` on PATH; Python 3.12+ |
-| Empty / tiny hackathon set | Seed should load automatically; wipe corrupt DB or delete `data/hackscout.db` and retry |
+| Empty / tiny hackathon set | Verify + ingest public event URLs; default search intentionally excludes demo and stale records |
 | Agents feel “dumb” | Deterministic fallback without an LLM — configure a provider in [llm-providers.md](llm-providers.md) |
-| Gallery extraction thin | Set `TINYFISH_API_KEY` and `use_live_extraction=true`, or rely on seed submissions |
-| Ingest fails | Needs `FIRECRAWL_API_KEY`; otherwise use seed IDs from `search_hackathons` |
+| Gallery extraction thin | Set `TINYFISH_API_KEY` and use `use_live_extraction=true`; a failure is reported rather than substituted with fixtures |
+| Ingest fails | First check `verify_hackathon_url`; ingestion then needs `FIRECRAWL_API_KEY` |

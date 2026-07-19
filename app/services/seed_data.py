@@ -556,10 +556,26 @@ SEED_SUBMISSIONS: list[PublicSubmission] = [
 
 
 def ensure_seed_data(repo: Repository) -> dict[str, int]:
-    """Upsert curated hackathons and public submissions (including past winners)."""
+    """Upsert synthetic fixtures used only by local demos and tests.
+
+    These records deliberately retain their useful sample content, but are tagged so
+    discovery/ranking cannot represent them as live hackathons.
+    """
     before_ids = {h.id for h in repo.list_hackathons()}
     for h in SEED_HACKATHONS:
-        repo.upsert_hackathon(h)
+        repo.upsert_hackathon(
+            h.model_copy(
+                update={
+                    "source_kind": "demo",
+                    "verification_status": "demo",
+                    "verified_at": None,
+                    "verification": {
+                        "status": "demo",
+                        "note": "Synthetic fixture; never a live opportunity.",
+                    },
+                }
+            )
+        )
     added_h = len({h.id for h in SEED_HACKATHONS} - before_ids)
 
     added_s = 0
@@ -569,6 +585,7 @@ def ensure_seed_data(repo: Repository) -> dict[str, int]:
         now = datetime.now(timezone.utc)
         sub.first_seen_at = sub.first_seen_at or now
         sub.last_seen_at = now
+        sub.metadata = {**sub.metadata, "source_kind": "demo"}
         before = repo.list_submissions(sub.hackathon_id)
         ids = {s.id for s in before}
         repo.upsert_submission(sub)

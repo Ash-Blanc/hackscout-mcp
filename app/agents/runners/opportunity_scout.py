@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from app.config import settings
 if TYPE_CHECKING:
     from app.agents.runtime import AgentSession
 
@@ -30,7 +31,7 @@ async def run_opportunity_scout(session: AgentSession) -> dict[str, Any]:
 
     scored: list[dict[str, Any]] = []
     for h in hackathons:
-        if h.status not in {"upcoming", "ongoing"}:
+        if not h.is_live_discoverable(settings.hackscout_verification_max_age_hours):
             continue
         blob = " ".join(
             [h.title, " ".join(h.themes), " ".join(t.name for t in h.tracks)]
@@ -54,6 +55,11 @@ async def run_opportunity_scout(session: AgentSession) -> dict[str, Any]:
                 "prize_total_usd": h.prize_total_usd,
                 "score": round(score, 4),
                 "has_public_gallery": bool(h.public_gallery_url),
+                "trust": {
+                    "source_kind": h.source_kind,
+                    "verification_status": h.verification_status,
+                    "verified_at": h.verified_at.isoformat() if h.verified_at else None,
+                },
             }
         )
         session.cite("hackathon", h.id, h.title)
@@ -82,7 +88,7 @@ async def run_opportunity_scout(session: AgentSession) -> dict[str, Any]:
 
     return {
         "executive_summary": (
-            f"Found {len(scored)} candidate hackathons"
+            f"Found {len(scored)} verified, fresh candidate hackathons"
             + (f" for query '{query}'" if query else "")
             + f"; returning top {len(top)} ({session.mode} mode)."
         ),
@@ -90,9 +96,9 @@ async def run_opportunity_scout(session: AgentSession) -> dict[str, Any]:
         "candidates": top,
         "details": details,
         "next_actions": [
-            "Pick a target hackathon_id",
-            "Run fit_strategist or submission_advisor on that target",
+            "Verify a public event URL with verify_hackathon_url, then ingest it",
+            "Pick a verified target hackathon_id and run fit_strategist or submission_advisor",
         ],
         "themes": list({t for c in top for t in c.get("themes") or []})[:8],
-        "confidence": 0.7 if top else 0.3,
+        "confidence": 0.7 if top else 0.0,
     }

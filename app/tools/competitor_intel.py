@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlparse
 
 from app.models.submission import PublicSubmission
 from app.services.embeddings import cosine_similarity, embed_text
@@ -47,36 +46,31 @@ def register(mcp) -> None:
         if hid:
             h = repo.get_hackathon(hid)
             assert h is not None
+            gallery_is_verified = bool(h.public_gallery_url) and h.verification_status == "verified" and h.source_kind != "demo"
             return {
-                "ok": True,
+                "ok": gallery_is_verified,
                 "hackathon_id": h.id,
                 "title": h.title,
-                "has_public_gallery": bool(h.public_gallery_url),
+                "has_public_gallery": gallery_is_verified,
                 "public_gallery_url": h.public_gallery_url,
+                "verification_status": h.verification_status,
+                "source_kind": h.source_kind,
                 "note": (
                     "Gallery available for public landscape analysis."
-                    if h.public_gallery_url
-                    else "No public gallery known for this event — competitor intel is opportunistic."
+                    if gallery_is_verified
+                    else "Gallery URL is absent or unverified; run verify_hackathon_url before treating it as live."
                 ),
             }
 
-        # Treat input as a raw URL
+        # A path such as /project-gallery is not evidence that the page exists or is public.
         if hackathon_id_or_url.startswith("http"):
-            path = urlparse(hackathon_id_or_url).path.lower()
-            looks_like_gallery = any(
-                x in path for x in ("gallery", "project-gallery", "buidl", "submissions")
-            )
             return {
-                "ok": True,
+                "ok": False,
                 "hackathon_id": None,
-                "has_public_gallery": looks_like_gallery,
-                "public_gallery_url": hackathon_id_or_url if looks_like_gallery else None,
+                "has_public_gallery": False,
+                "public_gallery_url": None,
                 "url": hackathon_id_or_url,
-                "note": (
-                    "URL looks like a public gallery."
-                    if looks_like_gallery
-                    else "URL provided but not recognized as a gallery; pass a gallery URL to extract_public_submissions."
-                ),
+                "note": "Raw URL was not visited. Verify and ingest the event before using a gallery URL.",
             }
 
         return {
@@ -92,73 +86,100 @@ def register(mcp) -> None:
     ) -> dict[str, Any]:
         """Extract publicly visible submissions for a hackathon gallery.
 
-        Uses TinyFish when TINYFISH_API_KEY is set and use_live_extraction=True;
-        otherwise returns stored/seed public submissions. Never bypasses auth.
+        Uses TinyFish when TINYFISH_API_KEY is set and use_live_extraction=True.
+        Cached data is available only with use_live_extraction=False and is always
+        labelled cached. Never bypasses auth.
         """
         repo = _repo()
         hid = _resolve_hackathon_id(repo, hackathon_id_or_url)
-        gallery_url = hackathon_id_or_url if hackathon_id_or_url.startswith("http") else None
+        gallery_url = None
 
         if hid:
             h = repo.get_hackathon(hid)
             assert h is not None
-            gallery_url = h.public_gallery_url or gallery_url
+            if h.source_kind == "demo" or h.verification_status != "verified":
+                return {
+                    "ok": False,
+                    "hackathon_id": h.id,
+                    "error": "Hackathon record is demo or unverified; refusing gallery extraction",
+                    "source_kind": h.source_kind,
+                    "verification_status": h.verification_status,
+                }
+            gallery_url = h.public_gallery_url
         else:
-            # Create a transient id for raw gallery URLs
-            hid = "gallery-" + hashlib.sha1(hackathon_id_or_url.encode()).hexdigest()[:10]
+            return {
+                "ok": False,
+                "error": "Raw gallery URLs are not trusted. Verify and ingest the event first.",
+                "url": hackathon_id_or_url,
+            }
 
-        source = "local"
+        source = "cached"
         live_result: dict[str, Any] | None = None
-        if use_live_extraction and gallery_url:
+        if use_live_extraction:
+            if not gallery_url:
+                return {
+                    "ok": False,
+                    "hackathon_id": hid,
+                    "error": "No verified public gallery URL is available",
+                    "source": "none",
+                }
             client = TinyFishClient()
-            if client.enabled:
-                live_result = await client.extract_gallery(gallery_url, page_limit=page_limit)
-                if live_result.get("ok") and live_result.get("submissions"):
-                    source = "tinyfish"
-                    now = datetime.now(timezone.utc)
-                    for i, raw in enumerate(live_result["submissions"]):
-                        if not isinstance(raw, dict):
-                            continue
-                        title = raw.get("title") or f"Submission {i+1}"
-                        sid = (
-                            "tf-"
-                            + hashlib.sha1(f"{hid}:{title}".encode()).hexdigest()[:10]
-                        )
-                        topics = list(raw.get("topics") or [])
-                        desc = raw.get("description") or ""
-                        tagline = raw.get("tagline") or ""
-                        text = f"{title} {tagline} {desc} {' '.join(topics)}"
-                        urls = [
-                            u
-                            for u in [
-                                raw.get("demo_url"),
-                                raw.get("repo_url"),
-                                raw.get("video_url"),
-                            ]
-                            if u
-                        ]
-                        sub = PublicSubmission(
-                            id=sid,
-                            hackathon_id=hid,
-                            title=title,
-                            tagline=tagline,
-                            description=desc,
-                            team_name=raw.get("team_name"),
-                            urls=urls,
-                            video_url=raw.get("video_url"),
-                            repo_url=raw.get("repo_url"),
-                            selected_tracks=list(raw.get("tracks") or []),
-                            extracted_topics=topics,
-                            embedding=embed_text(text),
-                            first_seen_at=now,
-                            last_seen_at=now,
-                            polish_signals={
-                                "video": bool(raw.get("video_url")),
-                                "repo": bool(raw.get("repo_url")),
-                                "live_demo": bool(raw.get("demo_url")),
-                            },
-                        )
-                        repo.upsert_submission(sub)
+            if not client.enabled:
+                return {
+                    "ok": False,
+                    "hackathon_id": hid,
+                    "gallery_url": gallery_url,
+                    "error": "TINYFISH_API_KEY not configured; refusing to present cached data as live extraction",
+                    "source": "cached",
+                    "cached_submission_count": len(repo.list_submissions(hid)),
+                }
+            live_result = await client.extract_gallery(gallery_url, page_limit=page_limit)
+            if not live_result.get("ok"):
+                return {
+                    "ok": False,
+                    "hackathon_id": hid,
+                    "gallery_url": gallery_url,
+                    "error": "TinyFish live extraction failed",
+                    "source": "cached",
+                    "cached_submission_count": len(repo.list_submissions(hid)),
+                    "live_extraction": live_result,
+                }
+
+            source = "tinyfish"
+            now = datetime.now(timezone.utc)
+            for i, raw in enumerate(live_result.get("submissions") or []):
+                if not isinstance(raw, dict):
+                    continue
+                title = raw.get("title") or f"Submission {i+1}"
+                sid = "tf-" + hashlib.sha1(f"{hid}:{title}".encode()).hexdigest()[:10]
+                topics = list(raw.get("topics") or [])
+                desc = raw.get("description") or ""
+                tagline = raw.get("tagline") or ""
+                text = f"{title} {tagline} {desc} {' '.join(topics)}"
+                urls = [u for u in [raw.get("demo_url"), raw.get("repo_url"), raw.get("video_url")] if u]
+                sub = PublicSubmission(
+                    id=sid,
+                    hackathon_id=hid,
+                    title=title,
+                    tagline=tagline,
+                    description=desc,
+                    team_name=raw.get("team_name"),
+                    urls=urls,
+                    video_url=raw.get("video_url"),
+                    repo_url=raw.get("repo_url"),
+                    selected_tracks=list(raw.get("tracks") or []),
+                    extracted_topics=topics,
+                    embedding=embed_text(text),
+                    first_seen_at=now,
+                    last_seen_at=now,
+                    polish_signals={
+                        "video": bool(raw.get("video_url")),
+                        "repo": bool(raw.get("repo_url")),
+                        "live_demo": bool(raw.get("demo_url")),
+                    },
+                    metadata={"source_kind": "tinyfish", "extracted_at": now.isoformat()},
+                )
+                repo.upsert_submission(sub)
 
         submissions = repo.list_submissions(hid)
         return {
@@ -181,7 +202,7 @@ def register(mcp) -> None:
                 for s in submissions
             ],
             "live_extraction": live_result,
-            "guardrail": "Only publicly visible submission data is analyzed.",
+            "guardrail": "Only publicly visible submission data is analyzed; cached data is never labelled live.",
         }
 
     @mcp.tool

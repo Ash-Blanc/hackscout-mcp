@@ -72,6 +72,9 @@ class FirecrawlClient:
                 "eligibility": {"type": "array", "items": {"type": "string"}},
                 "judging_criteria": {"type": "array", "items": {"type": "string"}},
                 "submission_deadline": {"type": "string"},
+                "start_at": {"type": "string"},
+                "end_at": {"type": "string"},
+                "status": {"type": "string", "enum": ["upcoming", "ongoing", "ended", "unknown"]},
                 "tracks": {
                     "type": "array",
                     "items": {
@@ -95,7 +98,8 @@ class FirecrawlClient:
             "urls": [url],
             "prompt": (
                 "Extract hackathon metadata: title, themes, prizes, eligibility, "
-                "judging criteria, submission deadline, tracks/sponsor challenges, "
+                "judging criteria, ISO-8601 start/end/submission-deadline timestamps when stated, "
+                "current status only when stated or derivable from those dates, tracks/sponsor challenges, "
                 "public gallery URL if present, and a short rules summary."
             ),
             "schema": schema,

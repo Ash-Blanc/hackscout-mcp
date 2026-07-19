@@ -12,6 +12,7 @@ from typing import Any
 from agno.run import RunContext
 from agno.tools import tool
 
+from app.config import settings
 from app.services.embeddings import cosine_similarity, embed_text
 from app.services.ranking import (
     cluster_submissions,
@@ -55,7 +56,7 @@ def tool_search_hackathons(
     stack_terms = [s.strip().lower() for s in stack.split(",") if s.strip()]
     scored: list[dict[str, Any]] = []
     for h in repo.list_hackathons():
-        if h.status not in {"upcoming", "ongoing"}:
+        if not h.is_live_discoverable(settings.hackscout_verification_max_age_hours):
             continue
         blob = " ".join(
             [h.title, " ".join(h.themes), " ".join(t.name for t in h.tracks)]
@@ -73,6 +74,11 @@ def tool_search_hackathons(
                 "url": h.url,
                 "prize_total_usd": h.prize_total_usd,
                 "has_public_gallery": bool(h.public_gallery_url),
+                "trust": {
+                    "source_kind": h.source_kind,
+                    "verification_status": h.verification_status,
+                    "verified_at": h.verified_at.isoformat() if h.verified_at else None,
+                },
                 "score": round(score, 4),
             }
         )
