@@ -1,45 +1,9 @@
-import { FormEvent, useState } from "react";
-
-type AuthMode = "signup" | "login";
-
-function getMode(): AuthMode {
-  return new URLSearchParams(window.location.search).get("mode") === "login" ? "login" : "signup";
-}
+import { SignIn, SignUp } from "@clerk/react";
+import { useClerkEnabled } from "../lib/clerk";
 
 export function AuthPage() {
-  const [mode, setMode] = useState<AuthMode>(getMode);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-
-  const switchMode = (next: AuthMode) => {
-    setMode(next);
-    setError("");
-    window.history.replaceState({}, "", `/auth?mode=${next}`);
-  };
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (mode === "signup" && name.trim().length < 2) {
-      setError("Add your name so the workspace can greet you.");
-      return;
-    }
-    if (!email.includes("@")) {
-      setError("Enter a valid email address.");
-      return;
-    }
-    if (password.length < 8) {
-      setError("Use at least 8 characters for your password.");
-      return;
-    }
-
-    window.localStorage.setItem(
-      "hackscout.session",
-      JSON.stringify({ name: name.trim() || email.split("@")[0], email })
-    );
-    window.location.assign("/dashboard");
-  };
+  const clerkEnabled = useClerkEnabled();
+  const mode = new URLSearchParams(window.location.search).get("mode") === "login" ? "login" : "signup";
 
   return (
     <div className="site-bg flex min-h-screen items-center justify-center px-6 py-14 sm:px-10 lg:px-16">
@@ -71,79 +35,29 @@ export function AuthPage() {
                   : "Pick up where your last scouting run left off."}
               </p>
             </div>
-
-            <div role="tablist" className="tabs tabs-bordered">
-              <button
-                type="button"
-                role="tab"
-                className={`tab ${mode === "signup" ? "tab-active" : ""}`}
-                aria-selected={mode === "signup"}
-                onClick={() => switchMode("signup")}
-              >
-                Create account
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className={`tab ${mode === "login" ? "tab-active" : ""}`}
-                aria-selected={mode === "login"}
-                onClick={() => switchMode("login")}
-              >
-                Log in
-              </button>
-            </div>
-
-            <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-              {mode === "signup" && (
-                <fieldset className="fieldset w-full">
-                  <legend className="fieldset-legend text-xs">Name</legend>
-                  <input
-                    className="input input-bordered w-full bg-base-100"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    autoComplete="name"
-                    placeholder="Your name"
+            {clerkEnabled ? (
+              <div className="flex justify-center">
+                {mode === "signup" ? (
+                  <SignUp
+                    routing="path"
+                    path="/auth"
+                    signInUrl="/auth?mode=login"
+                    forceRedirectUrl="/dashboard"
                   />
-                </fieldset>
-              )}
-              <fieldset className="fieldset w-full">
-                <legend className="fieldset-legend text-xs">Email</legend>
-                <input
-                  type="email"
-                  className="input input-bordered w-full bg-base-100"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  autoComplete="email"
-                  placeholder="you@studio.dev"
-                />
-              </fieldset>
-              <fieldset className="fieldset w-full">
-                <legend className="fieldset-legend text-xs">Password</legend>
-                <input
-                  type="password"
-                  className="input input-bordered w-full bg-base-100"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                  placeholder="8+ characters"
-                />
-              </fieldset>
-
-              {error && (
-                <div role="alert" className="alert alert-error text-sm">
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <button className="btn btn-primary btn-lg mt-1 font-display-square" type="submit">
-                {mode === "signup" ? "Create workspace" : "Enter workspace"}
-                <span aria-hidden="true">↗</span>
-              </button>
-            </form>
-
-            <p className="text-center text-xs text-base-content/40">
-              You can connect the MCP server from the workspace after signing in.
-            </p>
+                ) : (
+                  <SignIn
+                    routing="path"
+                    path="/auth"
+                    signUpUrl="/auth?mode=signup"
+                    forceRedirectUrl="/dashboard"
+                  />
+                )}
+              </div>
+            ) : (
+              <div role="alert" className="alert alert-info text-sm">
+                <span>Add <code>VITE_CLERK_PUBLISHABLE_KEY</code> to <code>web/.env.local</code>, then rebuild to enable workspace access.</span>
+              </div>
+            )}
           </div>
         </div>
 

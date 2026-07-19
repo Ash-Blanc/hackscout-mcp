@@ -1,3 +1,5 @@
+import { ClerkAccountControl } from "./ClerkAccountControl";
+
 export function PortalNav({ active = "" }: { active?: string }) {
   return (
     <div className="shell-nav navbar sticky top-0 z-50 min-h-16 border-b border-base-content/10 bg-base-100/90 backdrop-blur-xl">
@@ -32,9 +34,7 @@ export function PortalNav({ active = "" }: { active?: string }) {
               </a>
             </li>
           </ul>
-          <a className="btn btn-outline btn-sm hidden sm:inline-flex" href="/auth?mode=signup">
-            Get the server
-          </a>
+          <ClerkAccountControl />
         </div>
       </div>
     </div>

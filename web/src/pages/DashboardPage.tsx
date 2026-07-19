@@ -1,16 +1,7 @@
+import { useUser } from "@clerk/react";
 import { FormEvent, useMemo, useState } from "react";
 import { PortalNav } from "../components/PortalNav";
-
-function getSession() {
-  try {
-    return JSON.parse(window.localStorage.getItem("hackscout.session") || "null") as {
-      name?: string;
-      email?: string;
-    } | null;
-  } catch {
-    return null;
-  }
-}
+import { useClerkEnabled } from "../lib/clerk";
 
 const FOCUS_OPTIONS = [
   { value: "best-fit", label: "Best-fit hackathons" },
@@ -51,8 +42,34 @@ const RECENT_RUNS = [
 ];
 
 export function DashboardPage() {
-  const session = getSession();
-  const firstName = session?.name?.split(" ")[0] || "Builder";
+  const clerkEnabled = useClerkEnabled();
+
+  if (!clerkEnabled) {
+    return <DashboardStatus title="Workspace access needs configuration." detail="Add the Clerk publishable key before opening the dashboard." action="Configure Clerk" />;
+  }
+
+  return <AuthenticatedDashboard />;
+}
+
+function DashboardStatus({ title, detail, action }: { title: string; detail: string; action: string }) {
+  return (
+    <div className="site-bg flex min-h-screen items-center justify-center px-6">
+      <div className="grain" aria-hidden="true" />
+      <div className="site-content card w-full max-w-md border border-base-content/10 bg-base-200 shadow-xl">
+        <div className="card-body gap-4 p-7">
+          <div className="badge badge-ghost font-mono text-xs uppercase tracking-[0.14em]">Workspace</div>
+          <h1 className="font-display text-2xl">{title}</h1>
+          <p className="text-base-content/60">{detail}</p>
+          <a className="btn btn-primary font-display-square" href="/auth?mode=login">{action}</a>
+          <a className="link link-hover text-center text-sm text-base-content/50" href="/">Back to HackScout</a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AuthenticatedDashboard() {
+  const { isLoaded, isSignedIn, user } = useUser();
   const [project, setProject] = useState("");
   const [focus, setFocus] = useState<string>(FOCUS_OPTIONS[0].value);
   const [status, setStatus] = useState<"idle" | "ok" | "err">("idle");
@@ -76,6 +93,17 @@ export function DashboardPage() {
     month: "short",
     day: "numeric",
   });
+
+  if (!isLoaded) {
+    return <DashboardStatus title="Checking your workspace." detail="Loading your HackScout session." action="Continue" />;
+  }
+
+  if (!isSignedIn || !user) {
+    return <DashboardStatus title="Sign in to your workspace." detail="Your scouting runs and MCP connection are tied to your account." action="Sign in" />;
+  }
+
+  const firstName = user.firstName || user.username || "Builder";
+  const email = user.primaryEmailAddress?.emailAddress || "Workspace member";
 
   const startRun = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -124,7 +152,7 @@ export function DashboardPage() {
                 <div className="min-w-0">
                   <div className="font-display truncate text-sm">{firstName}</div>
                   <div className="truncate text-xs text-base-content/45">
-                    {session?.email || "Workspace member"}
+                    {email}
                   </div>
                 </div>
               </div>
