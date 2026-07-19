@@ -1,4 +1,4 @@
-# Auth plan — Clerk for website + remote MCP
+# Auth plan — Clerk for web + remote MCP
 
 **Status:** deploy scaffolding done (HTTP + bearer interim). Clerk is the **next** implementation phase after a public Fly/Render URL is live.
 
@@ -45,10 +45,11 @@ See [deploy.md](./deploy.md).
 
 ### Phase B — Clerk on the website
 
-1. Create Clerk application (Google OAuth enabled)
-2. Add `@clerk/clerk-react` to `web/`
-3. Replace fake `localStorage` auth on `/auth` and `/dashboard`
-4. Env: `VITE_CLERK_PUBLISHABLE_KEY`, server-side secret for later JWT verify
+The Vite website and its Clerk integration live in
+[hackscout-web](https://github.com/Ash-Blanc/hackscout-web). Configure
+`VITE_CLERK_PUBLISHABLE_KEY` in that repository's Cloudflare Pages build
+environment and allow the Pages URL in Clerk before enabling the account and
+dashboard views.
 
 ### Phase C — MCP auth via Clerk
 

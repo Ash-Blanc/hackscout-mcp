@@ -4,6 +4,9 @@
 
 HackScout is a [FastMCP](https://gofastmcp.com) server that helps you pick where to submit, which track to target, and how to differentiate — using fit scoring, past-winner patterns, and **public** gallery intel.
 
+The builder-facing Vite website is maintained and deployed separately in
+[Ash-Blanc/hackscout-web](https://github.com/Ash-Blanc/hackscout-web).
+
 It is not another hackathon listing feed. Given a live project, it answers:
 
 1. Where should I submit?
