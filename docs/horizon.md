@@ -37,6 +37,33 @@ MCP clients — ideal for a first remote URL before Fly/Render/Clerk.
    **Do not** leave a bare path that isn’t the file exposing `mcp`.
    Root `main.py` re-exports `mcp` for Horizon’s default inspect step.
 
+## Provider-neutral deployment branch
+
+Horizon deploys every commit on the branch it tracks; it does not provide a
+path-based ignore rule. This repository therefore publishes an MCP-only
+`mcp-deploy` branch from `main` using
+[`.github/workflows/sync-mcp-deploy.yml`](../.github/workflows/sync-mcp-deploy.yml).
+
+- Changes under `web/` do **not** change `mcp-deploy`, so they cannot trigger an
+  MCP deployment.
+- The branch contains only the MCP runtime and deployment files—not the website,
+  tests, or local project tooling.
+- It is provider-neutral: point Horizon, Fly, Render, or a replacement host at
+  `mcp-deploy` without coupling deployment behavior to that provider.
+
+The workflow runs when a runtime input changes (`app/`, `main.py`, dependency
+files, or deployment configuration), then force-updates the generated branch to
+that exact source revision. The repository’s Actions setting must allow workflow
+write permissions for `github-actions[bot]` to push it.
+
+### Move Horizon to the deploy branch
+
+The current Horizon server is configured to follow `main`, and its existing
+settings do not expose a source-branch selector. Create a replacement Horizon
+server from the same repository, choose `mcp-deploy`, and use the same
+entrypoint (`main.py`). Confirm it is healthy in Inspector, update clients to its
+MCP URL, then retire the old `main`-tracked server. This avoids a gap in service.
+
 ## Deploy steps (UI)
 
 1. Open **[https://horizon.prefect.io](https://horizon.prefect.io)**  

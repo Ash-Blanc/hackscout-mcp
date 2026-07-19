@@ -1,0 +1,72 @@
+name: Sync MCP deploy branch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "main.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "README.md"
+      - "fastmcp.json"
+      - "Dockerfile"
+      - "fly.toml"
+      - "render.yaml"
+      - ".github/workflows/sync-mcp-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mcp-deploy-branch
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Publish MCP-only source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the source revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Build a portable MCP-only branch
+        env:
+          DEPLOY_BRANCH: mcp-deploy
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # An orphan branch deliberately excludes the website, tests, local tooling,
+          # and repository metadata. Any provider can watch this branch directly.
+          git checkout --orphan "$DEPLOY_BRANCH"
+          git rm -r --cached .
+          git checkout "$SOURCE_SHA" -- \
+            app \
+            main.py \
+            pyproject.toml \
+            uv.lock \
+            README.md \
+            fastmcp.json \
+            Dockerfile \
+            fly.toml \
+            render.yaml
+
+          git add \
+            app \
+            main.py \
+            pyproject.toml \
+            uv.lock \
+            README.md \
+            fastmcp.json \
+            Dockerfile \
+            fly.toml \
+            render.yaml
+          git commit -m "Sync MCP deploy source from $SOURCE_SHA"
+          git push --force origin "HEAD:$DEPLOY_BRANCH"
