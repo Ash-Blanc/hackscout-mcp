@@ -68,7 +68,10 @@ class Settings(BaseSettings):
     hackscout_bearer_token: str = ""
 
     firecrawl_base_url: str = "https://api.firecrawl.dev/v1"
-    tinyfish_base_url: str = "https://api.tinyfish.ai"
+    # TinyFish publishes separate public API hosts for each surface.
+    tinyfish_search_base_url: str = "https://api.search.tinyfish.ai"
+    tinyfish_fetch_base_url: str = "https://api.fetch.tinyfish.ai"
+    tinyfish_agent_base_url: str = "https://agent.tinyfish.ai"
     apodex_base_url: str = "https://api.apodex.ai"
 
     @property

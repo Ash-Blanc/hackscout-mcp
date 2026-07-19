@@ -108,8 +108,11 @@ Same `command` / `args` / `env` block under `mcpServers` in the Claude Desktop c
 Typical builder loop:
 
 ```text
+discover_hackathon_urls(query="AI agent")
+  → independently verified candidate URLs
+
 verify_hackathon_url(url=...)
-  → page evidence
+  → page evidence (also required for direct URLs)
 
 ingest_hackathon_url(url=...)
   → verified hackathon_id
@@ -131,7 +134,7 @@ find_similar_submissions(project_id, hackathon_id_or_url)
 suggest_differentiation_moves(project_id, hackathon_id_or_url)
 ```
 
-Discovery helpers: `search_hackathons`, `verify_hackathon_url`, `get_hackathon_details`, `list_tracks`, `extract_rules_and_requirements`, `ingest_hackathon_url` (needs Firecrawl).
+Discovery helpers: `discover_hackathon_urls` (TinyFish Search + verification), `search_hackathons`, `verify_hackathon_url`, `get_hackathon_details`, `list_tracks`, `extract_rules_and_requirements`, `ingest_hackathon_url` (needs Firecrawl).
 
 Monitoring: `watch_hackathon` → `refresh_gallery_state` / `diff_competitor_landscape` / `alert_submission_opportunity_changes`.
 

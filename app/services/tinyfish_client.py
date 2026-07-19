@@ -18,9 +18,17 @@ class TinyFishClient:
     configurable via base_url; TinyFish may evolve — keep this adapter isolated.
     """
 
-    def __init__(self, api_key: str | None = None, base_url: str | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str | None = None,
+        search_base_url: str | None = None,
+        fetch_base_url: str | None = None,
+        agent_base_url: str | None = None,
+    ) -> None:
         self.api_key = api_key if api_key is not None else settings.tinyfish_api_key
-        self.base_url = (base_url or settings.tinyfish_base_url).rstrip("/")
+        self.search_base_url = (search_base_url or settings.tinyfish_search_base_url).rstrip("/")
+        self.fetch_base_url = (fetch_base_url or settings.tinyfish_fetch_base_url).rstrip("/")
+        self.agent_base_url = (agent_base_url or settings.tinyfish_agent_base_url).rstrip("/")
 
     @property
     def enabled(self) -> bool:
@@ -28,7 +36,7 @@ class TinyFishClient:
 
     def _headers(self) -> dict[str, str]:
         return {
-            "Authorization": f"Bearer {self.api_key}",
+            "X-API-Key": self.api_key,
             "Content-Type": "application/json",
         }
 
@@ -37,15 +45,22 @@ class TinyFishClient:
             return {"ok": False, "error": "TINYFISH_API_KEY not configured", "results": []}
 
         async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(
-                f"{self.base_url}/v1/search",
+            resp = await client.get(
+                self.search_base_url,
                 headers=self._headers(),
-                json={"query": query, "limit": limit},
+                params={"query": query},
             )
             if resp.status_code >= 400:
                 logger.warning("TinyFish search failed: %s", resp.text)
                 return {"ok": False, "error": resp.text, "results": []}
-            return {"ok": True, "results": resp.json()}
+            data = resp.json()
+            results = data.get("results") if isinstance(data, dict) else data
+            return {
+                "ok": True,
+                "results": list(results or [])[:limit],
+                "raw": data,
+                "endpoint": self.search_base_url,
+            }
 
     async def fetch(self, url: str) -> dict[str, Any]:
         if not self.enabled:
@@ -53,13 +68,13 @@ class TinyFishClient:
 
         async with httpx.AsyncClient(timeout=90.0) as client:
             resp = await client.post(
-                f"{self.base_url}/v1/fetch",
+                self.fetch_base_url,
                 headers=self._headers(),
-                json={"url": url},
+                json={"urls": [url]},
             )
             if resp.status_code >= 400:
                 return {"ok": False, "error": resp.text, "url": url}
-            return {"ok": True, "url": url, "data": resp.json()}
+            return {"ok": True, "url": url, "data": resp.json(), "endpoint": self.fetch_base_url}
 
     async def extract_gallery(
         self, gallery_url: str, page_limit: int | None = None
@@ -116,30 +131,27 @@ class TinyFishClient:
         }
 
         async with httpx.AsyncClient(timeout=180.0) as client:
-            # Prefer agent endpoint; fall back to fetch if unavailable.
-            for path in ("/v1/agent", "/v1/browser/run"):
-                resp = await client.post(
-                    f"{self.base_url}{path}",
-                    headers=self._headers(),
-                    json=payload,
-                )
-                if resp.status_code < 400:
-                    data = resp.json()
-                    submissions = (
-                        data.get("submissions")
-                        or (data.get("data") or {}).get("submissions")
-                        or []
-                    )
+            resp = await client.post(
+                f"{self.agent_base_url}/v1/automation/run",
+                headers=self._headers(),
+                json=payload,
+            )
+            if resp.status_code < 400:
+                data = resp.json()
+                result = data.get("result") if isinstance(data, dict) else None
+                submissions = result.get("submissions") if isinstance(result, dict) else []
+                if data.get("status") == "COMPLETED":
                     return {
                         "ok": True,
                         "url": gallery_url,
-                        "submissions": submissions,
+                        "submissions": submissions or [],
                         "raw": data,
-                        "endpoint": path,
+                        "endpoint": f"{self.agent_base_url}/v1/automation/run",
+                        "run_id": data.get("run_id"),
                     }
             return {
                 "ok": False,
-                "error": resp.text,
+                "error": resp.text if resp.status_code >= 400 else (data.get("error") or "TinyFish run did not complete"),
                 "url": gallery_url,
                 "submissions": [],
             }

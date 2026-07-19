@@ -23,6 +23,7 @@ All tools are registered on the FastMCP server in `app/tools/`. Names below matc
 | Tool | Summary |
 |------|---------|
 | `search_hackathons` | Filter verified, fresh event records by query, date range, mode, geography, stack, prize floor |
+| `discover_hackathon_urls` | TinyFish Search candidates independently verified before being returned; selected URLs still need ingestion |
 | `verify_hackathon_url` | Visit a public event URL and return page evidence before it can be trusted |
 | `get_hackathon_details` | Normalized metadata for one hackathon id |
 | `list_tracks` | Tracks and sponsor challenges |

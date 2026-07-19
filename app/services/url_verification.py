@@ -7,9 +7,12 @@ opportunity merely because its URL contains a familiar platform or gallery path.
 from __future__ import annotations
 
 import re
+import asyncio
+import ipaddress
+import socket
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -32,6 +35,32 @@ def validate_public_http_url(url: str) -> str | None:
     host = (parsed.hostname or "").lower()
     if host == "localhost" or host.endswith(".localhost") or host in {"0.0.0.0", "::1"}:
         return "Local URLs cannot be verified"
+    return None
+
+
+async def _ensure_public_host(url: str) -> str | None:
+    """Resolve a host and reject loopback, private, link-local, and reserved IPs."""
+    parsed = urlparse(url)
+    host = parsed.hostname
+    if not host:
+        return "URL has no host"
+    try:
+        addresses = await asyncio.get_running_loop().getaddrinfo(
+            host,
+            parsed.port or (443 if parsed.scheme == "https" else 80),
+            type=socket.SOCK_STREAM,
+        )
+    except OSError as exc:
+        return f"Could not resolve host: {exc}"
+    resolved = {entry[4][0] for entry in addresses}
+    if not resolved:
+        return "Host did not resolve to an address"
+    for address in resolved:
+        try:
+            if not ipaddress.ip_address(address).is_global:
+                return "URL resolves to a non-public network address"
+        except ValueError:
+            return "Host resolved to an invalid address"
     return None
 
 
@@ -66,13 +95,38 @@ async def verify_public_hackathon_url(url: str) -> dict[str, Any]:
             "error": invalid,
         }
 
+    current_url = url
     try:
         async with httpx.AsyncClient(
             timeout=20.0,
-            follow_redirects=True,
+            follow_redirects=False,
             headers={"User-Agent": "HackScout URL verifier/0.1"},
         ) as client:
-            response = await client.get(url)
+            for _ in range(5):
+                unsafe = await _ensure_public_host(current_url)
+                if unsafe:
+                    return {
+                        "ok": False,
+                        "url": url,
+                        "checked_at": checked_at,
+                        "method": "direct_http",
+                        "error": unsafe,
+                    }
+                response = await client.get(current_url)
+                if response.status_code not in {301, 302, 303, 307, 308}:
+                    break
+                location = response.headers.get("location")
+                if not location:
+                    break
+                current_url = urljoin(str(response.url), location)
+            else:
+                return {
+                    "ok": False,
+                    "url": url,
+                    "checked_at": checked_at,
+                    "method": "direct_http",
+                    "error": "Too many redirects",
+                }
     except httpx.HTTPError as exc:
         return {
             "ok": False,

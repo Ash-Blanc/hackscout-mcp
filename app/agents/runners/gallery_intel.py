@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from app.services.embeddings import cosine_similarity, embed_text
+from app.services.gallery_extraction import extract_submissions_for_hackathon
 from app.services.ranking import cluster_submissions
 
 if TYPE_CHECKING:
@@ -38,8 +39,36 @@ async def run_gallery_intel(session: AgentSession) -> dict[str, Any]:
     session.emit(
         "INDEX",
         "extract_public_submissions",
-        {"gallery_url": hackathon.public_gallery_url, "source": "local_or_tinyfish"},
+        {"gallery_url": hackathon.public_gallery_url, "source": "tinyfish_required"},
     )
+    extraction = await extract_submissions_for_hackathon(
+        session.repo,
+        hackathon,
+        page_limit=5 if session.is_deep else 2,
+        use_live_extraction=True,
+    )
+    if not extraction.get("ok"):
+        session.emit(
+            "INDEX",
+            "extract_public_submissions",
+            {"error": extraction.get("error"), "source": extraction.get("source")},
+            status="error",
+        )
+        return {
+            "executive_summary": (
+                f"Live gallery extraction for {hackathon.title} is unavailable; "
+                "no cached submissions were used as a substitute."
+            ),
+            "has_public_gallery": False,
+            "gallery_url": hackathon.public_gallery_url,
+            "extraction": extraction,
+            "confidence": 0.0,
+            "next_actions": [
+                "Resolve the TinyFish extraction error and rerun gallery_intel",
+                "Use fit_strategist and winner_coach without live crowding claims",
+            ],
+        }
+
     submissions = session.repo.list_submissions(hackathon.id)
     for s in submissions[:12]:
         session.cite("submission", s.id, s.title, "public gallery card")
@@ -98,17 +127,21 @@ async def run_gallery_intel(session: AgentSession) -> dict[str, Any]:
 
     return {
         "executive_summary": (
-            f"Deployed into {hackathon.title} public gallery: {len(submissions)} submissions, "
+            f"Extracted {len(submissions)} submissions from {hackathon.title} public gallery, "
             f"{len(clusters)} clusters, crowding={crowding:.0%}."
         ),
         "has_public_gallery": True,
         "gallery_url": hackathon.public_gallery_url,
+        "extraction": {
+            "source": extraction.get("source"),
+            "run_id": (extraction.get("live_extraction") or {}).get("run_id"),
+        },
         "submission_count": len(submissions),
         "clusters": clusters[: 8 if session.is_deep else 4],
         "nearest_competitors": top_neighbors,
         "crowding_score": round(crowding, 4),
         "differentiation_moves": moves,
-        "confidence": 0.75 if submissions else 0.35,
+        "confidence": 0.75 if submissions else 0.45,
         "guardrail": "Public gallery data only.",
         "next_actions": [
             "Rewrite pitch using differentiation_moves",

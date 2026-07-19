@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
@@ -7,6 +8,7 @@ from app.config import settings
 from app.models.hackathon import Hackathon, Track
 from app.services.firecrawl_client import FirecrawlClient
 from app.services.seed_data import ensure_seed_data
+from app.services.tinyfish_client import TinyFishClient
 from app.services.url_verification import verify_public_hackathon_url
 from app.storage.repositories import Repository
 
@@ -62,6 +64,27 @@ def _trust_summary(h: Hackathon) -> dict[str, Any]:
             settings.hackscout_verification_max_age_hours
         ),
     }
+
+
+def _search_candidates(results: list[Any]) -> list[dict[str, str]]:
+    """Normalize only documented TinyFish Search result fields."""
+    candidates: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        url = str(result.get("url") or "").strip()
+        if not url or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        candidates.append(
+            {
+                "url": url,
+                "title": str(result.get("title") or "").strip(),
+                "snippet": str(result.get("snippet") or "").strip(),
+            }
+        )
+    return candidates
 
 
 def register(mcp) -> None:
@@ -177,6 +200,55 @@ def register(mcp) -> None:
                 "verification_max_age_hours": settings.hackscout_verification_max_age_hours,
             },
             "hackathons": results,
+        }
+
+    @mcp.tool
+    async def discover_hackathon_urls(query: str, limit: int = 5) -> dict[str, Any]:
+        """Discover public event-page URLs with TinyFish Search, then verify each one.
+
+        Search snippets are never presented as events. A candidate appears only after
+        its page is fetched and contains hackathon evidence. Ingest a selected URL to
+        store normalized metadata and make it eligible for later ranking.
+        """
+        if not query.strip():
+            return {"ok": False, "error": "Provide a non-empty discovery query"}
+        if not 1 <= limit <= 10:
+            return {"ok": False, "error": "limit must be between 1 and 10"}
+
+        client = TinyFishClient()
+        search = await client.search(f"{query.strip()} hackathon", limit=limit)
+        if not search.get("ok"):
+            return {
+                "ok": False,
+                "query": query,
+                "error": "TinyFish Search failed; no candidates were inferred",
+                "search": search,
+            }
+
+        candidates = _search_candidates(list(search.get("results") or []))
+        checks = await asyncio.gather(
+            *(verify_public_hackathon_url(candidate["url"]) for candidate in candidates)
+        )
+        verified = [
+            {**candidate, "verification": verification}
+            for candidate, verification in zip(candidates, checks, strict=True)
+            if verification.get("ok")
+        ]
+        rejected = [
+            {"url": candidate["url"], "error": verification.get("error")}
+            for candidate, verification in zip(candidates, checks, strict=True)
+            if not verification.get("ok")
+        ]
+        return {
+            "ok": True,
+            "query": query,
+            "source": "tinyfish_search",
+            "search_endpoint": search.get("endpoint"),
+            "discovered_count": len(candidates),
+            "verified_count": len(verified),
+            "verified_candidates": verified,
+            "rejected": rejected,
+            "next_action": "Run ingest_hackathon_url on a verified candidate URL to index it.",
         }
 
     @mcp.tool
