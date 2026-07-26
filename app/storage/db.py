@@ -56,7 +56,9 @@ CREATE INDEX IF NOT EXISTS idx_scout_runs_agent ON scout_runs(agent_id);
 def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
     path = db_path or settings.hackscout_db_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
+    # Agno (and other agent runtimes) invoke tools on worker threads.
+    # Allow cross-thread use; Repository serializes writes with a lock.
+    conn = sqlite3.connect(str(path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     return conn

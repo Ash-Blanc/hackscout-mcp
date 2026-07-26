@@ -1,8 +1,8 @@
 # HackScout MCP
 
-**Hackathon intelligence for builders who already have something worth submitting.**
+**A Developer Tools MCP server for builders and agent runtimes that already have something worth submitting.**
 
-HackScout is a [FastMCP](https://gofastmcp.com) server that helps you pick where to submit, which track to target, and how to differentiate — using fit scoring, past-winner patterns, and **public** gallery intel.
+HackScout is a [FastMCP](https://gofastmcp.com) server for developer workflows: agents and builders use it to pick where to submit, which track to target, and how to differentiate — using fit scoring, past-winner patterns, and **public** gallery intel.
 
 The builder-facing Vite website is maintained and deployed separately in
 [Ash-Blanc/hackscout-web](https://github.com/Ash-Blanc/hackscout-web).
@@ -103,6 +103,31 @@ After the server starts, ask the agent things like:
 - “What’s crowding the public gallery for this event, and how should I differentiate?”
 
 More detail: [docs/usage.md](docs/usage.md) · tool catalog: [docs/tools.md](docs/tools.md).
+
+## OpenAI Build Week (Codex + GPT-5.6)
+
+HackScout is entered as a **Developer Tools** project on [OpenAI Build Week](https://openai.devpost.com/). It is a pre-existing MCP server **meaningfully extended** during the submission period with **Codex (GPT-5.6)**.
+
+- **Prior vs new work:** [docs/BUILD_WEEK_DELTA.md](docs/BUILD_WEEK_DELTA.md)
+- **Judge path (stdio first):** [docs/JUDGE_QUICKSTART.md](docs/JUDGE_QUICKSTART.md)
+- **Codex MCP snippet:** [docs/codex-mcp.toml.snippet](docs/codex-mcp.toml.snippet)
+- **Offline eligibility smoke test:** `uv run python scripts/judge_smoke.py`
+
+### How Codex accelerated the workflow
+
+Codex (CLI, model family GPT-5.6 / `gpt-5.6-terra`) was used to:
+
+1. Harden live gallery extraction and client fallbacks
+2. Stabilize scout-agent report parsing / provider failures
+3. Improve track ranking so MCP/agent tooling maps to **Developer Tools**
+4. Expand local dogfood harnesses (`scripts/live_smoke.py`, `scripts/dogfood.py`)
+
+Submit the `/feedback` Session ID from the primary Codex build thread on the Devpost form (also recorded in `BUILD_WEEK_DELTA.md`).
+
+### How GPT-5.6 is used
+
+- **Build-time:** core Build Week deltas authored in Codex on GPT-5.6.
+- **Runtime (optional):** configure Agno scout agents with OpenAI GPT-5.6, e.g. `AGNO_MODEL_PROVIDER=openai` and `AGNO_MODEL_ID=gpt-5.6` (or the nano/mini variant available on your account). Without keys, deterministic agent fallbacks still work for judges.
 
 ## Suggested workflows
 

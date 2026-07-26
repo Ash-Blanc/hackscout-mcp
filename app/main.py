@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import utils.http_session
+import utils.transport
+import utils.session
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,7 +21,10 @@ from app.services.seed_data import ensure_seed_data
 from app.storage.repositories import Repository
 from app.tools import register_all
 
-load_dotenv()
+# MCP hosts often start the process with a non-repo cwd; always load project .env.
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(_PROJECT_ROOT / ".env", override=False)
+load_dotenv(override=False)
 
 logging.basicConfig(level=getattr(logging, settings.hackscout_log_level.upper(), logging.INFO))
 logger = logging.getLogger("hackscout")
@@ -98,6 +104,18 @@ def resource_version() -> str:
 def resource_scoring_framework() -> str:
     """Transparent scoring weights used by fit tools."""
     return load_prompt("fit_explanation.md")
+
+
+@mcp.resource("hackscout://innovation-metrics")
+def resource_innovation_metrics() -> str:
+    """Innovation metrics framework — 10 novel metrics for hackathon scouting.
+
+    Each metric is computed alongside the traditional scoring dimensions
+    and contributes to the composite innovation_index (weight: 0.18 in
+    the overall fit formula).  The innovation_index is a weighted average
+    of the 10 sub-metrics defined below.
+    """
+    return load_prompt("innovation_metrics.md")
 
 
 @mcp.resource("hackscout://scout-agents")

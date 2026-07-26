@@ -1,0 +1,9 @@
+# Paste into ~/.codex/config.toml (or project config) to dogfood HackScout from Codex.
+# Replace ABS_PATH with the absolute path to this repo.
+
+[mcp_servers.hackscout]
+command = "uv"
+args = ["run", "--directory", "ABS_PATH", "hackscout-mcp"]
+enabled = true
+startup_timeout_sec = 60
+env = { HACKSCOUT_DB_PATH = "ABS_PATH/data/hackscout_codex.db", HACKSCOUT_LOG_LEVEL = "INFO" }

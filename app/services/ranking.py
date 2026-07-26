@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 
 from app.models.hackathon import Hackathon, Track
 from app.models.project import ProjectProfile
@@ -13,17 +14,65 @@ from app.services.embeddings import (
     keyword_coverage,
     tokenize,
 )
+from app.services.innovation_metrics import compute_innovation_scores
 
-# overall = 0.24*theme + 0.18*stack + 0.18*feasibility + 0.16*sponsor
-#         + 0.14*novelty + 0.10*competitive_pressure_adjustment
+# overall = w1*theme + w2*stack + w3*feasibility + w4*sponsor
+#         + w5*novelty + w6*competitive_pressure_adjustment
+#         + w7*innovation_index
 WEIGHTS = {
-    "theme": 0.24,
-    "stack": 0.18,
-    "feasibility": 0.18,
-    "sponsor": 0.16,
-    "novelty": 0.14,
-    "competitive": 0.10,
+    "theme": 0.20,
+    "stack": 0.15,
+    "feasibility": 0.15,
+    "sponsor": 0.12,
+    "novelty": 0.12,
+    "competitive": 0.08,
+    "innovation_index": 0.18,
 }
+
+INNOVATION_SUB_WEIGHTS: dict[str, float] = {
+    "judge_attention": 0.18,
+    "innovation_density": 0.10,
+    "technical_leverage": 0.12,
+    "sponsor_resonance": 0.12,
+    "competitive_moat": 0.10,
+    "delivery_velocity": 0.12,
+    "gallery_saturation": 0.08,
+    "track_opportunism": 0.06,
+    "sponsor_mission_alignment": 0.07,
+    "polish_to_promise": 0.05,
+}
+
+# Track metadata from event pages is often sparse: Build Week-style scraped tracks
+# frequently contain only a display name.  These terms provide a small, explicit
+# vocabulary for recognizing developer-facing projects and tracks.
+DEVELOPER_TOOL_TERMS = {
+    "developer",
+    "devops",
+    "tooling",
+    "tool",
+    "tools",
+    "mcp",
+    "agent",
+    "agents",
+    "sdk",
+    "api",
+    "plugin",
+    "plugins",
+    "security",
+    "testing",
+    "test",
+}
+AI_TOOL_TERMS = {"ai", "llm", "openai", "codex", "agent", "agents", "mcp"}
+
+
+def _compute_innovation_indices(
+    project: ProjectProfile,
+    hackathon: Hackathon,
+    submissions: list[PublicSubmission] | None,
+) -> dict[str, float]:
+    """Compute per-metric innovation indices for FitScore insertion."""
+    raw = compute_innovation_scores(project, hackathon, submissions)
+    return {k: v["score"] for k, v in raw["metrics"].items()}
 
 
 def score_project_against_hackathon(
@@ -42,9 +91,14 @@ def score_project_against_hackathon(
     novelty, competitive_pressure, nearest = _novelty_and_pressure(
         project, submissions
     )
-    # competitive_pressure_score is stored as "pressure" (higher = more crowded).
-    # In the formula we use an adjustment: higher novelty / lower crowding is better.
     competitive_adjustment = 1.0 - competitive_pressure
+
+    # ── Innovation metrics ──
+    innovations = _compute_innovation_indices(project, hackathon, submissions)
+    innovation_index = sum(
+        INNOVATION_SUB_WEIGHTS.get(k, 0.0) * v for k, v in innovations.items()
+    )
+    innovation_index = max(0.0, min(1.0, innovation_index))
 
     overall = (
         WEIGHTS["theme"] * theme_score
@@ -53,8 +107,9 @@ def score_project_against_hackathon(
         + WEIGHTS["sponsor"] * sponsor_fit
         + WEIGHTS["novelty"] * novelty
         + WEIGHTS["competitive"] * competitive_adjustment
+        + WEIGHTS["innovation_index"] * innovation_index
     )
-    # Weak thematic fit should not rank highly on novelty alone.
+    # Weak thematic fit should not rank highly on novelty or innovation alone.
     if theme_score < 0.25:
         overall *= 0.75
     overall = max(0.0, min(1.0, overall))
@@ -69,7 +124,8 @@ def score_project_against_hackathon(
     explanation = (
         f"Fit for '{hackathon.title}' is {overall:.0%}. "
         f"Strongest dimension: {_top_dimension(theme_score, stack_score, feasibility, sponsor_fit, novelty)}. "
-        f"Best track: {track.name if track else 'general'}."
+        f"Best track: {track.name if track else 'general'}. "
+        f"Innovation index: {innovation_index:.0%}."
     )
 
     return FitScore(
@@ -83,6 +139,17 @@ def score_project_against_hackathon(
         novelty_score=round(novelty, 4),
         sponsor_fit_score=round(sponsor_fit, 4),
         competitive_pressure_score=round(competitive_pressure, 4),
+        judge_attention_capture=round(innovations.get("judge_attention", 0.0), 4),
+        innovation_density=round(innovations.get("innovation_density", 0.0), 4),
+        technical_leverage_index=round(innovations.get("technical_leverage", 0.0), 4),
+        sponsor_resonance_score=round(innovations.get("sponsor_resonance", 0.0), 4),
+        competitive_moat_depth=round(innovations.get("competitive_moat", 0.0), 4),
+        delivery_velocity=round(innovations.get("delivery_velocity", 0.0), 4),
+        gallery_saturation_index=round(innovations.get("gallery_saturation", 0.0), 4),
+        track_opportunism_ratio=round(innovations.get("track_opportunism", 0.0), 4),
+        sponsor_mission_alignment=round(innovations.get("sponsor_mission_alignment", 0.0), 4),
+        polish_to_promise_ratio=round(innovations.get("polish_to_promise", 0.0), 4),
+        innovation_index=round(innovation_index, 4),
         explanation=explanation,
         reasons=reasons,
         risks=risks,
@@ -93,6 +160,7 @@ def score_project_against_hackathon(
             "best_track": track.model_dump() if track else None,
             "nearest_competitors": nearest[:3],
             "weights": WEIGHTS,
+            "innovation_sub_scores": {k: round(v, 4) for k, v in innovations.items()},
         },
     )
 
@@ -187,15 +255,35 @@ def _best_track(project: ProjectProfile, hackathon: Hackathon) -> Track | None:
             project.pitch_text,
         ]
     )
+    project_terms = set(tokenize(project_blob))
+    project_terms.update(tokenize(" ".join(project.tech_stack)))
+    project_terms.update(tokenize(" ".join(project.novelty_tags)))
+    has_developer_tooling = bool(project_terms & DEVELOPER_TOOL_TERMS)
+
     best: Track | None = None
     best_score = -1.0
+    seen_track_names: set[str] = set()
     for track in hackathon.tracks:
-        score = keyword_coverage(track.keywords or [track.name], project_blob)
-        score += jaccard_overlap(track.keywords, project.tech_stack + project.novelty_tags)
+        canonical_name = _canonical_track_name(track.name)
+        if canonical_name in seen_track_names:
+            continue
+        seen_track_names.add(canonical_name)
+
+        track_phrases = track.keywords or [track.name]
+        track_terms = set(tokenize(" ".join([track.name, *track.keywords])))
+        score = keyword_coverage(track_phrases, project_blob)
+        score += jaccard_overlap(track.keywords or [], project.tech_stack + project.novelty_tags)
+        if has_developer_tooling and track_terms & DEVELOPER_TOOL_TERMS:
+            score += 0.5
         if score > best_score:
             best_score = score
             best = track
     return best
+
+
+def _canonical_track_name(name: str) -> str:
+    """Normalize display-only track names for selection-time deduplication."""
+    return " ".join(term for term in tokenize(name) if term != "and")
 
 
 def _theme_match(
@@ -223,7 +311,6 @@ def _theme_match(
     if not event_phrases:
         return 0.4
 
-    # Prefer multi-word / distinctive phrase hits over token jaccard alone.
     phrase_hits = sum(1 for p in event_phrases if p.lower() in blob)
     phrase_score = phrase_hits / max(len(event_phrases), 1)
 
@@ -234,9 +321,15 @@ def _theme_match(
     coverage = keyword_coverage(list(event_terms), blob)
 
     score = 0.45 * phrase_score + 0.35 * coverage + 0.20 * overlap
-    # Small floor only when there is at least a weak signal
     if phrase_hits or overlap > 0:
         score += 0.08
+    track_terms = set(tokenize(" ".join([track.name, *track.keywords]))) if track else set()
+    has_developer_tooling = bool(project_terms & DEVELOPER_TOOL_TERMS)
+    event_has_ai_or_devtools = bool(event_terms & (AI_TOOL_TERMS | DEVELOPER_TOOL_TERMS))
+    if has_developer_tooling and track_terms & DEVELOPER_TOOL_TERMS:
+        score += 0.18
+        if event_has_ai_or_devtools:
+            score += 0.10
     return max(0.0, min(1.0, score))
 
 
@@ -251,7 +344,6 @@ def _stack_alignment(
         desired.update(tokenize(t))
     if track:
         desired.update(k.lower() for k in track.keywords)
-    # Reward AI/ML stacks on AI-themed events
     ai_markers = {"ai", "llm", "ml", "openai", "langchain", "rag", "agent", "mcp"}
     if desired & ai_markers and stack & ai_markers:
         return min(1.0, 0.55 + 0.45 * jaccard_overlap(stack, desired | ai_markers))
@@ -288,7 +380,6 @@ def _sponsor_fit(
     project: ProjectProfile, hackathon: Hackathon, track: Track | None
 ) -> float:
     if not track or not track.sponsor:
-        # Mild score if any theme keywords match
         return min(0.7, 0.35 + _theme_match(project, hackathon, track) * 0.4)
     blob = " ".join(
         [
@@ -303,10 +394,10 @@ def _sponsor_fit(
 
 
 def _novelty_and_pressure(
-    project: ProjectProfile, submissions: list[PublicSubmission]
+    project: ProjectProfile, submissions: list[PublicSubmission] | None
 ) -> tuple[float, float, list[dict]]:
+    submissions = submissions or []
     if not submissions:
-        # Neutral priors when no public gallery — don't invent a novelty edge.
         return 0.5, 0.35, []
 
     project_emb = embed_text(
@@ -397,7 +488,6 @@ def _missing_requirements(project: ProjectProfile, hackathon: Hackathon) -> list
     available = {a.lower() for a in project.artifacts_available}
     for req in hackathon.artifact_requirements:
         if req.lower() not in available:
-            # soft match
             if not any(req.lower() in a or a in req.lower() for a in available):
                 missing.append(req)
     if not project.demo_url and any(
@@ -441,4 +531,4 @@ def _top_dimension(
         "sponsor fit": sponsor,
         "novelty window": novelty,
     }
-    return max(dims, key=dims.get)
+    return max(dims, key=dims.get)  # type: ignore[call-arg]

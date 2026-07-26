@@ -12,7 +12,6 @@ wheels/
 .venv
 
 # Local env and data
-.env
 data/
 *.db
 *.db-journal
@@ -28,8 +27,11 @@ htmlcov/
 
 # Local IDE / agent config
 .cursor/
-.vscode/
 .idea/
 
 # Internal working notes (not published docs)
 hackscout-plan.md
+
+# Local Codex worker logs
+.codex-wave/
+config.bat

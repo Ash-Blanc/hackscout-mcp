@@ -16,6 +16,18 @@ class FitScore(BaseModel):
     novelty_score: float = Field(ge=0.0, le=1.0)
     sponsor_fit_score: float = Field(ge=0.0, le=1.0)
     competitive_pressure_score: float = Field(ge=0.0, le=1.0)
+    # ── Innovation metrics (Round 1+) ──
+    judge_attention_capture: float = Field(default=0.0, ge=0.0, le=1.0)
+    innovation_density: float = Field(default=0.0, ge=0.0, le=1.0)
+    technical_leverage_index: float = Field(default=0.0, ge=0.0, le=1.0)
+    sponsor_resonance_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    competitive_moat_depth: float = Field(default=0.0, ge=0.0, le=1.0)
+    delivery_velocity: float = Field(default=0.0, ge=0.0, le=1.0)
+    gallery_saturation_index: float = Field(default=0.0, ge=0.0, le=1.0)
+    track_opportunism_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
+    sponsor_mission_alignment: float = Field(default=0.0, ge=0.0, le=1.0)
+    polish_to_promise_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
+    innovation_index: float = Field(default=0.0, ge=0.0, le=1.0)
     explanation: str = ""
     reasons: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)

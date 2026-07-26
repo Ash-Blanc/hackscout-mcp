@@ -436,4 +436,9 @@ def register(mcp) -> None:
         )
         repo = _repo()
         repo.upsert_hackathon(hackathon)
-        return {"ok": True, "hackathon": hackathon.model_dump(mode="json")}
+        payload = hackathon.model_dump(mode="json")
+        return {
+            "ok": True,
+            "hackathon_id": hackathon.id,
+            "hackathon": payload,
+        }

@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "hackscout": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "/absolute/path/to/hackscout-mcp",
+        "hackscout-mcp"
+      ],
+      "env": {
+        "HACKSCOUT_DB_PATH": "/absolute/path/to/hackscout-mcp/data/hackscout_codex.db",
+        "HACKSCOUT_LOG_LEVEL": "INFO"
+      }
+    }
+  }
+}

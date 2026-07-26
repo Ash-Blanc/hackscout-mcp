@@ -1,0 +1,288 @@
+# Round 11: Code Review — innovation_metrics.py + ranking.py
+
+**Review date:** 2026-07-26
+**Review scope:** app/services/innovation_metrics.py, app/services/ranking.py, app/models/scores.py
+**Existing tests:** 33/33 passing (unaffected by bugs found)
+**Tool used:** Manual review (cursor-agent requires CURSOR_API_KEY env var, not configured in this environment)
+
+---
+
+## HIGH severity findings
+
+### H1. [BUG] `_gallery_saturation` — dead-code `crowded_count` + broken crowding formula
+
+**File:** innovation_metrics.py, lines 462–467  
+**Severity:** HIGH  
+**Category:** BUG — logic error
+
+```python
+# Line 462-465 — DEAD CODE (variable computed but never used)
+crowded_count = sum(
+    1 for sub in submissions
+    if sub.embedding or True  # will recompute  <-- ALWAYS TRUE, SIDE-EFFECT FREE
+)
+
+# Line 467 — BROKEN crowding formula
+crowding = nearest_sim * (len([s for s in submissions if nearest_sim > 0.4]) / max(len(submissions), 1))
+```
+
+**Problem:** `nearest_sim` is a single float (the max similarity found in the loop above). The list comprehension `[s for s in submissions if nearest_sim > 0.4]` evaluates the same scalar float against 0.4 for every submission — it either counts ALL submissions (if max similarity > 0.4) or ZERO. The crowding metric is effectively binary and doesn't reflect per-submission similarity distribution.
+
+**Likely intended:** each submission's similarity should be stored during the loop so the crowding calculation can count how many exceed the threshold individually.
+
+**Impact:** Gallery Saturation Index (GSI) is a 0-or-1 binary switch instead of a fine-grained crowding coefficient. All entries with a nearest-similarity > 0.4 get the same crowding penalty regardless of how many near-duplicates exist.
+
+---
+
+### H2. [BUG] `_gallery_saturation` — embedding recomputation on every call
+
+**File:** innovation_metrics.py, lines 452–459  
+**Severity:** HIGH  
+**Category:** BUG — performance / logic
+
+```python
+project_emb = embed_text(
+    " ".join([project.title, project.summary, project.pitch_text, " ".join(project.novelty_tags)])
+)
+nearest_sim = 0.0
+for sub in submissions:
+    sub_emb = sub.embedding or embed_text(f"{sub.title} {sub.tagline} {sub.description}")
+```
+
+**Problem:** Each call to `_gallery_saturation` re-computes the project embedding (line 451) and potentially every submission's embedding (line 456). When `compute_innovation_scores` is called, this re-embeds everything — even the project embedding which is the same for every metric. The `sub.embedding` field is `list[float]` defaulting to `[]` (falsy), so submissions without pre-computed embeddings get re-embedded every call.
+
+**Impact:** O(n) embedding calls per `score_project_against_hackathon()` invocation. For a gallery of 200 submissions, this calls `embed_text` 200+ times even when `_novelty_and_pressure` in ranking.py already computed the same embeddings.
+
+---
+
+### H3. [BUG] `_track_opportunism` — track name mismatch in saturation lookup
+
+**File:** innovation_metrics.py, lines 516–535  
+**Severity:** HIGH  
+**Category:** BUG — logic error
+
+```python
+# Line 516-519: keys are from submissions
+for sub in submissions:
+    for t in sub.selected_tracks:
+        track_topic_counts[t] = track_topic_counts.get(t, 0) + 1
+
+# Line 535: lookup uses track.name (hackathon track definition)
+saturation = track_topic_counts.get(track.name, 0) / max(max_count, 1)
+```
+
+**Problem:** `sub.selected_tracks` contains free-form string values (from what was scraped/extracted from the public gallery). `track.name` is the canonical track name from the hackathon event definition. These can differ — e.g., gallery submission might list "AI/ML" while the track is named "Artificial Intelligence & Machine Learning." The lookup almost always returns 0 (default), meaning saturation is never detected.
+
+**Impact:** Track Opportunism Ratio (TOR) is effectively uncorrelated with actual crowding. Every track appears under-served, making the metric useless for strategic positioning.
+
+---
+
+### H4. [BUG] `_sponsor_resonance` — orphaned `track = None` variable
+
+**File:** innovation_metrics.py, line 234  
+**Severity:** HIGH  
+**Category:** BUG — logic error
+
+```python
+track = None  # Will be passed from outer context; use hackathon tracks here
+```
+
+**Problem:** The `_sponsor_resonance` function signature takes `(project, hackathon, _)` with an ignored submissions parameter, but declares `track = None` as a placeholder that was supposed to be wired to the actual hackathon track. The entire function body never uses `track` — it works around the missing track context by using `hackathon.judging_criteria` as a proxy for sponsor industries.
+
+**Impact:** Sponsor Resonance Score (SRS) doesn't distinguish between different sponsor tracks within the same hackathon. A project targeting sponsor A's track gets the same score as a project targeting sponsor B's track because the metric can't identify which sponsor the project is actually targeting. The function signature also takes `submissions` but ignores it via `_`.
+
+---
+
+## MEDIUM severity findings
+
+### M1. [BUG] `compute_innovation_scores` — no caching / recomputes per metric call
+
+**File:** innovation_metrics.py, lines 689–729  
+**Severity:** MEDIUM  
+**Category:** BUG — performance
+
+**Problem:** `compute_innovation_scores()` is called from `_compute_innovation_indices()` in ranking.py (line 74). For every metric in INNOVATION_METRICS, it calls `fn(project, hackathon, submissions)`. Several metrics (JAC, ID, TLI, SRS, GSI, TOR, PPR) independently tokenize the same project text, re-compute event vocab, and re-process submissions. Sharing computation between metrics would reduce the ~10 metric evaluations to ~2–3 passes.
+
+**Impact:** Each `score_project_against_hackathon()` call does ~10x the work it should. Acceptable for single-call scoring, but noticeable when ranking 50+ hackathons.
+
+---
+
+### M2. [BUG] `compute_innovation_scores` — weight type inconsistency
+
+**File:** innovation_metrics.py, line 712  
+**Severity:** MEDIUM  
+**Category:** BUG — type safety
+
+```python
+metric_weight = weights.get(name, 1.0 / len(INNOVATION_METRICS)) if weights else 1.0 / len(INNOVATION_METRICS)
+```
+
+**Problem:** The function uses `weights.get(name, ...)` where the value type in `INNOVATION_METRICS` dict is `dict[str, Any]` but `weights` parameter type is `dict[str, float] | None`. The fallback `1.0 / len(INNOVATION_METRICS)` (0.1 for 10 metrics) means equal-weight mode. But `ranking.py` uses `INNOVATION_SUB_WEIGHTS` dict which sums to 1.0 and is applied *after* `compute_innovation_scores` returns (line 98–100). This means weights are applied **twice**: once inside `compute_innovation_scores` (but with equal fallback since no weights are passed) and once in `ranking.py` via `INNOVATION_SUB_WEIGHTS`.
+
+**Impact:** The `weights` parameter of `compute_innovation_scores` is dead — ranking.py doesn't pass it. The actual weight application happens in ranking.py's `INNOVATION_SUB_WEIGHTS`. This is confusing but produces correct output because the equal fallback inside `compute_innovation_scores` (0.1 each) is scaled by `rank_targets`'s `INNOVATION_SUB_WEIGHTS` (which totals 1.0). The function-level weights are dead code.
+
+---
+
+### M3. [BUG] `_delivery_velocity` — unused variable `demo`
+
+**File:** innovation_metrics.py, line 374  
+**Severity:** MEDIUM  
+**Category:** BUG — dead code
+
+```python
+demo = project.demo_readiness  # LINE 374 — assigned but appears unused?
+```
+
+Wait — checking again, `demo` IS used at line 395: `0.30 * demo`. **Correcting: this is NOT a bug.** `demo` is used in the DV formula. No issue here.
+
+---
+
+### M4. [EDGE] `_delivery_velocity` — negative `days_left` not handled
+
+**File:** innovation_metrics.py, lines 386–392  
+**Severity:** MEDIUM  
+**Category:** EDGE — missing edge case
+
+```python
+days_left = (deadline - datetime.now(timezone.utc)).total_seconds() / 86400
+if days_left < 1:
+    time_factor = 0.3  # impossible to ship from prototype
+```
+
+**Problem:** If the deadline has passed (`days_left < 0`), the function sets `time_factor = 0.3` (same as "less than a day"). There's no distinction between "1 hour before deadline" and "already past deadline." A post-deadline project still gets a DV of ~0.3–0.6 instead of 0.0.
+
+**Impact:** Delivery velocity remains non-zero for past-deadline hackathons, which could produce confusing scoring results. Should clamp to 0.0 when `days_left <= 0`.
+
+---
+
+### M5. [EDGE] `judge_attention_capture` — no `problem_space` in contrast check
+
+**File:** innovation_metrics.py, lines 67–72  
+**Severity:** MEDIUM  
+**Category:** EDGE — missing signal
+
+**Problem:** The title contrast sub-metric only compares `project.title` against event title + themes. But `problem_space` often carries the strongest differentiation signal (e.g., title: "AI Assistant" vs problem_space: "Medical diagnosis for remote clinics"). Excluding it means targeted/niche projects with generic titles score low on contrast even when their problem space is highly differentiated.
+
+**Impact:** Underestimates differentiation for projects with generic titles but strong problem-space framing.
+
+---
+
+### M6. [TYPE] `_best_track` — potential `track.keywords` None dereference in ranking.py
+
+**File:** ranking.py, line 273  
+**Severity:** MEDIUM  
+**Category:** TYPE — unsafe None / type safety
+
+```python
+track_terms = set(tokenize(" ".join([track.name, *track.keywords])))
+```
+
+**Problem:** `Track.keywords` is defined as `list[str] = Field(default_factory=list)` which means the default is `[]`, not `None`. However, if a Track is deserialized from JSON that has `"keywords": null` or is loaded from a DB where NULL is possible, `track.keywords` could be `None`. The `*track.keywords` unpacking would raise `TypeError`. Line 273 also uses `track.keywords or [track.name]` which correctly guards against this.
+
+**Same issue at line 275:**
+```python
+score += jaccard_overlap(track.keywords or [], project.tech_stack + project.novelty_tags)
+```
+This one is properly guarded.
+
+**Impact:** Runtime crash if a DB or scraped track record has `keywords: null` instead of an empty list.
+
+---
+
+## LOW severity findings
+
+### L1. [STYLE] `_sponsor_resonance` — `_` parameter type mismatch
+
+**File:** innovation_metrics.py, line 218  
+**Severity:** LOW  
+**Category:** STYLE
+
+```python
+def _sponsor_resonance(
+    project: ProjectProfile, hackathon: Hackathon, _: list[PublicSubmission] | None
+) -> dict[str, Any]:
+```
+
+The `_` parameter is typed as `list[PublicSubmission] | None` but the function never uses submissions and the `track` context it needs was supposed to come from outside. M6 also applies here — the `_` convention indicates "I don't use this" which is fine, but several other metrics use `_` for the same parameter. Inconsistent: some use `_`, some use `submissions` and then use it.
+
+### L2. [STYLE] `_gallery_saturation` — embedding computation in loop with no caching
+
+**File:** innovation_metrics.py, lines 454–459  
+**Severity:** LOW  
+**Category:** STYLE — performance
+
+Every submission's embedding is recomputed (if not pre-computed). This is a known pattern but should be documented that callers should pre-compute embeddings for `PublicSubmission` objects before calling this metric.
+
+### L3. [STYLE] Docstring drift — metric formulas in docstrings vs. implementation
+
+**File:** innovation_metrics.py  
+**Severity:** LOW  
+**Category:** STYLE — documentation
+
+Several docstrings document "Formula:" sections that have drifted from implementation:
+- `_judge_attention_capture` docstring says formula includes weight values (0.40/0.30/0.20/0.10) — matches code.
+- `_innovation_density` docstring says it includes "novelty_weight" (from submissions) but the implementation (lines 140–155) doesn't touch submissions at all.
+- `_gallery_saturation` docstring formula says `crowding_coefficient = weighted_similarity * gallery_density` but implementation adds a third term (`nearest_sim * crowding_ratio`).
+
+### L4. [STYLE] `_competitive_moat` — `gallery_count` computed but unused
+
+**File:** innovation_metrics.py, line 309  
+**Severity:** LOW  
+**Category:** STYLE — dead code
+
+```python
+gallery_count = len(submissions) if submissions else 0
+```
+Computed at line 309 but never used. Leftover from a previous iteration.
+
+### L5. [STYLE] `_delivery_velocity` — `demo` variable shadowing
+
+**File:** innovation_metrics.py, line 374  
+**Severity:** LOW  
+**Category:** STYLE
+
+```python
+demo = project.demo_readiness
+```
+The variable `demo` shadows the concept of "demo quality" but the field name is `demo_readiness`. Either use `demo_readiness` directly or rename for clarity.
+
+Wait — I already noted this is used at line 395. So it's not dead code. But the variable indirection is unnecessary. Directly using `project.demo_readiness` in the formula would be clearer:
+```python
+dv = 0.40 * maturity + 0.30 * project.demo_readiness + 0.20 * coverage + 0.10 * time_factor
+```
+
+### L6. [STYLE] `_build_reasons` doesn't reference innovation metrics
+
+**File:** ranking.py, lines 436–460  
+**Severity:** LOW  
+**Category:** STYLE
+
+The `_build_reasons` function only checks theme/stack/feasibility/sponsor/novelty thresholds. It doesn't add reasons for strong innovation metrics (high delivery velocity, strong competitive moat, etc.). The generated reasons won't mention innovation strengths to the user.
+
+### L7. [STYLE] `_top_dimension` excludes innovation_index
+
+**File:** ranking.py, lines 524–534  
+**Severity:** LOW  
+**Category:** STYLE
+
+The `_top_dimension` function (used in `explanation` string) only considers theme/stack/feasibility/sponsor/novelty. It excludes `innovation_index` (weight: 0.18, the highest individual weight in WEIGHTS). So the explanation will never report innovation as the "strongest dimension" even when it dominates the overall score.
+
+---
+
+## Summary
+
+| Severity | Count | Key files affected |
+|----------|-------|--------------------|
+| HIGH     | 4     | innovation_metrics.py (lines 234, 462–467, 516–535) |
+| MEDIUM   | 6     | innovation_metrics.py, ranking.py (lines 273, 386–392) |
+| LOW      | 7     | Both files |
+
+### Top 3 things to fix:
+
+1. **`_gallery_saturation` (H1/H2):** Per-submission similarity is not stored — the crowding formula is binary. This directly breaks the Gallery Saturation Index metric.
+
+2. **`_track_opportunism` (H3):** Track name mismatch between `sub.selected_tracks` and `track.name` means saturation is never detected. TOR is effectively random.
+
+3. **`_sponsor_resonance` (H4):** The `track = None` placeholder means SRS can't differentiate between sponsor tracks. Should accept `track` parameter or infer from `hackathon.tracks`.
+
+No source files were modified during this review.

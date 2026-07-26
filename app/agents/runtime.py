@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import json
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -26,6 +29,16 @@ _DETERMINISTIC_RUNNERS = {
     "winner_coach": run_winner_coach,
     "submission_advisor": run_submission_advisor,
 }
+
+# Keep quick-mode interactions responsive when a configured model gateway is
+# unavailable.  A deterministic report is more useful than an indefinitely
+# pending provider request.
+_AGNO_QUICK_TIMEOUT_SECONDS = 20
+_AGNO_RETRIES = 1
+
+
+class ScoutReportParseError(ValueError):
+    """Raised when a provider response cannot produce a useful ScoutReport."""
 
 
 class AgentSession:
@@ -222,8 +235,10 @@ async def _run_with_agno(
         "query": query,
     }
 
-    response = await agent.arun(prompt, dependencies=deps)
+    response = await _arun_with_retry(agent, prompt, deps, mode)
     report = _content_to_report(response.content if response else None)
+    if _is_provider_failure_report(report):
+        raise ScoutReportParseError("Provider returned an error message instead of a ScoutReport")
     events = _extract_events(response)
     citations = [
         {"kind": "ref", "ref_id": c, "title": c, "note": "from ScoutReport"}
@@ -275,6 +290,36 @@ async def _run_with_agno(
     }
     repo.save_scout_run(result)
     return result
+
+
+async def _arun_with_retry(
+    agent: Any, prompt: str, dependencies: dict[str, Any], mode: str
+) -> Any:
+    """Run an Agno agent once more for transient provider failures only."""
+    attempts = _AGNO_RETRIES + 1
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            if mode == "quick":
+                return await asyncio.wait_for(
+                    agent.arun(prompt, dependencies=dependencies),
+                    timeout=_AGNO_QUICK_TIMEOUT_SECONDS,
+                )
+            return await agent.arun(prompt, dependencies=dependencies)
+        except asyncio.TimeoutError as exc:
+            last_error = TimeoutError(
+                f"Agno {mode} run timed out after {_AGNO_QUICK_TIMEOUT_SECONDS}s"
+            )
+        except Exception as exc:  # noqa: BLE001
+            # output_schema / response_format incompatibilities are deterministic:
+            # retrying the same request cannot repair them.
+            if _is_schema_error(exc):
+                raise
+            last_error = exc
+        if attempt + 1 < attempts:
+            await asyncio.sleep(0)
+    assert last_error is not None
+    raise last_error
 
 
 async def _run_deterministic(
@@ -421,17 +466,160 @@ def _build_prompt(
 def _content_to_report(content: Any) -> dict[str, Any]:
     if isinstance(content, ScoutReport):
         return content.model_dump()
-    if isinstance(content, dict):
-        return content
-    if content is None:
-        return {"executive_summary": "", "key_findings": [], "recommendations": []}
-    text = str(content)
+    for candidate in _report_candidates(content):
+        data = _decode_report_json(candidate)
+        if _looks_like_report(data):
+            return _clean_report(data)
+
+    text = _stringify_content(content) or ""
     return {
         "executive_summary": text[:2000],
         "key_findings": [],
         "recommendations": [],
         "confidence": 0.5,
     }
+
+
+def _report_candidates(content: Any) -> list[str | dict[str, Any]]:
+    """Extract report-shaped JSON from content, fences, and tool arguments."""
+    if isinstance(content, dict):
+        candidates: list[str | dict[str, Any]] = [content]
+        for key in ("arguments", "content", "text", "output"):
+            if content.get(key) is not None:
+                candidates.extend(_report_candidates(content[key]))
+        for value in content.values():
+            if isinstance(value, (dict, list)):
+                candidates.extend(_report_candidates(value))
+        return candidates
+    if isinstance(content, (list, tuple)):
+        return [item for value in content for item in _report_candidates(value)]
+    if content is None:
+        return []
+
+    text = str(content)
+    try:
+        serialized = json.loads(text)
+    except json.JSONDecodeError:
+        serialized = None
+    if isinstance(serialized, (dict, list)):
+        return _report_candidates(serialized)
+    candidates = [m.group(1) for m in re.finditer(
+        r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE
+    )]
+    # A provider may prepend tool-call narration, so inspect every JSON object
+    # rather than requiring executive_summary to be its first key.
+    candidates.extend(_json_objects_in_text(text))
+    return candidates
+
+
+def _json_objects_in_text(text: str) -> list[str]:
+    objects: list[str] = []
+    for start, char in enumerate(text):
+        if char != "{":
+            continue
+        depth = 0
+        quoted = False
+        escaped = False
+        for index in range(start, len(text)):
+            token = text[index]
+            if quoted:
+                if escaped:
+                    escaped = False
+                elif token == "\\":
+                    escaped = True
+                elif token == '"':
+                    quoted = False
+                continue
+            if token == '"':
+                quoted = True
+            elif token == "{":
+                depth += 1
+            elif token == "}":
+                depth -= 1
+                if depth == 0:
+                    objects.append(text[start : index + 1])
+                    break
+        else:
+            # Include a trailing object once; _decode_report_json can safely
+            # close a cut-off JSON response for a clean partial report.
+            objects.append(text[start:])
+    return objects
+
+
+def _decode_report_json(raw: str | dict[str, Any]) -> dict[str, Any] | None:
+    if isinstance(raw, dict):
+        return raw
+    for candidate in (raw.strip(), _close_truncated_json(raw.strip())):
+        if not candidate:
+            continue
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _close_truncated_json(raw: str) -> str:
+    """Conservatively close an unterminated JSON object/array from a cutoff."""
+    if not raw.startswith("{"):
+        return raw
+    stack: list[str] = []
+    quoted = False
+    escaped = False
+    for token in raw:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif token == "\\":
+                escaped = True
+            elif token == '"':
+                quoted = False
+            continue
+        if token == '"':
+            quoted = True
+        elif token in "{[":
+            stack.append("}" if token == "{" else "]")
+        elif token in "}]" and stack and token == stack[-1]:
+            stack.pop()
+    if escaped:
+        raw = raw[:-1]
+    if quoted:
+        raw += '"'
+    return raw + "".join(reversed(stack))
+
+
+def _looks_like_report(data: dict[str, Any] | None) -> bool:
+    return bool(data and {"executive_summary", "key_findings", "recommendations"} & data.keys())
+
+
+def _clean_report(data: dict[str, Any]) -> dict[str, Any]:
+    """Keep the full useful payload while making ScoutReport fields predictable."""
+    report = dict(data)
+    report["executive_summary"] = str(report.get("executive_summary") or "")[:4000]
+    for field in ("key_findings", "recommendations", "must_ship", "risks", "citations", "next_actions"):
+        value = report.get(field, [])
+        report[field] = value if isinstance(value, list) else [str(value)]
+    try:
+        report["confidence"] = max(0.0, min(1.0, float(report.get("confidence", 0.6))))
+    except (TypeError, ValueError):
+        report["confidence"] = 0.6
+    return report
+
+
+def _is_schema_error(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return "output_schema" in message or "response_format" in message or "json_schema" in message
+
+
+def _is_provider_failure_report(report: dict[str, Any]) -> bool:
+    summary = (report.get("executive_summary") or "").strip().lower()
+    if not summary:
+        return not report.get("key_findings") and not report.get("recommendations")
+    if report.get("key_findings") or report.get("recommendations"):
+        return False
+    return any(marker in summary for marker in ("connection error", "timed out", "timeout", "network error"))
 
 
 def _stringify_content(content: Any) -> str | None:

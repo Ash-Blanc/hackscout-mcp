@@ -57,3 +57,48 @@ def test_fit_score_has_explanation():
     assert 0 <= score.overall_score <= 1
     assert score.explanation
     assert score.reasons
+
+
+def test_mcp_project_prefers_developer_tools_over_consumer_track():
+    project = ProjectProfile(
+        id="hackscout-mcp",
+        title="HackScout MCP",
+        summary="FastMCP server that gives agents hackathon ranking and gallery intel.",
+        problem_space="developer tooling for agent workflows",
+        tech_stack=["python", "fastmcp", "mcp", "openai", "agents"],
+        novelty_tags=["mcp", "agent tooling", "api"],
+        maturity_level="mvp",
+        demo_readiness=0.7,
+        pitch_text="An API and plugin-ready tool for builders and agent runtimes.",
+    )
+    hackathon = Hackathon(
+        id="build-week",
+        title="OpenAI Build Week",
+        url="https://example.test/build-week",
+        status="ongoing",
+        themes=["AI", "DevOps", "building with Codex"],
+        tracks=[
+            Track(id="apps", hackathon_id="build-week", name="Apps for Your Life"),
+            Track(
+                id="work-1",
+                hackathon_id="build-week",
+                name="Work and productivity",
+            ),
+            Track(
+                id="work-2",
+                hackathon_id="build-week",
+                name="Work & Productivity",
+            ),
+            Track(
+                id="devtools",
+                hackathon_id="build-week",
+                name="Developer Tools",
+            ),
+        ],
+    )
+
+    score = score_project_against_hackathon(project, hackathon)
+
+    assert score.track_id == "devtools"
+    assert score.metadata["best_track"]["name"] == "Developer Tools"
+    assert score.theme_match_score >= 0.28

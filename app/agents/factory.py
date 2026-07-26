@@ -18,17 +18,35 @@ from app.agents.toolkit import (
 
 
 def _base_kwargs(name: str, role: str, tools: list, instructions: list[str]) -> dict:
-    return {
+    """Build Agent kwargs.
+
+    Note: several OpenAI-compatible providers (Fireworks GLM, etc.) reject
+    ``response_format`` (structured output) when tools/function-calling are also
+    set. Scout agents always need tools for grounded data, so we skip
+    ``output_schema`` whenever tools are present and instruct JSON via prompt.
+    Runtime still parses free-form / JSON content into ScoutReport.
+    """
+    json_instruction = (
+        "When finished, respond with a single JSON object matching ScoutReport: "
+        '{"executive_summary": str, "key_findings": [str], "recommendations": [str], '
+        '"confidence": float 0-1}. Do not invent hackathons, scores, or submissions — '
+        "only use tool results."
+    )
+    instr = list(instructions) + ([json_instruction] if tools else [])
+    kwargs: dict = {
         "id": name.lower().replace(" ", "-"),
         "name": name,
         "role": role,
         "model": build_model(),
         "tools": tools,
-        "instructions": instructions,
-        "output_schema": ScoutReport,
+        "instructions": instr,
         "markdown": False,
         "add_dependencies_to_context": True,
     }
+    # Only use structured output when no tools (providers that support both are rare).
+    if not tools:
+        kwargs["output_schema"] = ScoutReport
+    return kwargs
 
 
 def build_opportunity_scout() -> Agent:
@@ -121,8 +139,11 @@ def build_submission_advisor_team() -> Team:
             "Synthesize one concrete submission plan with checklist.",
             "Use only tool/member outputs — never invent hackathons or winners.",
             "Public data only.",
+            # Avoid output_schema+tools (Fireworks/GLM and similar reject both).
+            "When finished, respond with JSON ScoutReport: "
+            '{"executive_summary": str, "key_findings": [str], '
+            '"recommendations": [str], "confidence": float 0-1}.',
         ],
-        output_schema=ScoutReport,
         markdown=False,
         show_members_responses=True,
         add_dependencies_to_context=True,
